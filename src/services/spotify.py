@@ -2,12 +2,15 @@ import os
 import spotipy
 from spotipy.oauth2 import SpotifyClientCredentials
 from typing import List, Optional, Dict, Any
-from src.models.track import Track, TrackMetadata, AudioFeatures
+from src.models.track import TrackMetadata
 from dotenv import load_dotenv
 
 load_dotenv()
 
+
 class SpotifyService:
+    """Service for interacting with Spotify API for metadata and ISRC resolution."""
+    
     def __init__(self):
         client_id = os.getenv("SPOTIFY_CLIENT_ID")
         client_secret = os.getenv("SPOTIFY_CLIENT_SECRET")
@@ -24,84 +27,63 @@ class SpotifyService:
         )
         self.sp = spotipy.Spotify(auth_manager=auth_manager, requests_timeout=10, retries=3)
 
-    def get_track(self, track_id: str) -> Optional[Track]:
-        """Fetch track metadata and audio features."""
+    def get_track_metadata(self, track_id: str) -> Optional[Dict[str, Any]]:
+        """Fetch track metadata including ISRC for cross-platform mapping."""
         try:
             track_info = self.sp.track(track_id)
-            features_info = self.sp.audio_features(track_id)[0]
             
-            if not track_info or not features_info:
+            if not track_info:
                 return None
+            
+            # Extract ISRC from external_ids if available
+            isrc = None
+            if track_info.get('external_ids'):
+                isrc = track_info['external_ids'].get('isrc')
+            
+            # Get genres from artist (Spotify doesn't have track-level genres)
+            artist_id = track_info['artists'][0]['id']
+            artist_info = self.sp.artist(artist_id)
+            genres = artist_info.get('genres', []) if artist_info else []
                 
-            metadata = TrackMetadata(
-                track_id=track_id,
-                title=track_info['name'],
-                artist=track_info['artists'][0]['name'],
-                album=track_info['album']['name'],
-                year=int(track_info['album']['release_date'][:4]) if track_info['album'].get('release_date') else None,
-                duration_ms=track_info['duration_ms'],
-                popularity=track_info['popularity']
-            )
-            
-            features = AudioFeatures(
-                tempo=features_info['tempo'],
-                energy=features_info['energy'],
-                valence=features_info['valence'],
-                danceability=features_info['danceability'],
-                acousticness=features_info['acousticness'],
-                instrumentalness=features_info['instrumentalness'],
-                liveness=features_info['liveness'],
-                speechiness=features_info['speechiness'],
-                loudness=features_info['loudness'],
-                key=features_info['key'],
-                mode=features_info['mode']
-            )
-            
-            return Track(metadata=metadata, features=features)
+            return {
+                'track_id': track_id,
+                'title': track_info['name'],
+                'artist': track_info['artists'][0]['name'],
+                'artist_id': artist_id,
+                'album': track_info['album']['name'],
+                'year': int(track_info['album']['release_date'][:4]) if track_info['album'].get('release_date') else None,
+                'duration_ms': track_info['duration_ms'],
+                'popularity': track_info['popularity'],
+                'isrc': isrc,
+                'genres': genres
+            }
         except Exception as e:
             print(f"Error fetching track {track_id} from Spotify: {e}")
             return None
 
-    def get_recommendations(self, seed_tracks: List[str], limit: int = 20) -> List[Track]:
-        """Get candidate recommendations from Spotify based on seed tracks."""
+    def get_artist_genres(self, artist_id: str) -> List[str]:
+        """Get genres for an artist."""
         try:
-            results = self.sp.recommendations(seed_tracks=seed_tracks, limit=limit)
-            tracks = []
-            
-            candidate_ids = [t['id'] for t in results['tracks']]
-            # Batch fetch audio features for efficiency
-            all_features = self.sp.audio_features(candidate_ids)
-            
-            for i, t in enumerate(results['tracks']):
-                f = all_features[i]
-                if not f: continue
-                
-                metadata = TrackMetadata(
-                    track_id=t['id'],
-                    title=t['name'],
-                    artist=t['artists'][0]['name'],
-                    album=t['album']['name'],
-                    year=int(t['album']['release_date'][:4]) if t['album'].get('release_date') else None,
-                    duration_ms=t['duration_ms'],
-                    popularity=t['popularity']
-                )
-                
-                features = AudioFeatures(
-                    tempo=f['tempo'],
-                    energy=f['energy'],
-                    valence=f['valence'],
-                    danceability=f['danceability'],
-                    acousticness=f['acousticness'],
-                    instrumentalness=f['instrumentalness'],
-                    liveness=f['liveness'],
-                    speechiness=f['speechiness'],
-                    loudness=f['loudness'],
-                    key=f['key'],
-                    mode=f['mode']
-                )
-                tracks.append(Track(metadata=metadata, features=features))
-            
-            return tracks
+            artist_info = self.sp.artist(artist_id)
+            return artist_info.get('genres', []) if artist_info else []
         except Exception as e:
-            print(f"Error getting recommendations from Spotify: {e}")
+            print(f"Error fetching artist {artist_id} genres: {e}")
+            return []
+
+    def get_related_artists(self, artist_id: str) -> List[Dict[str, Any]]:
+        """Get related artists (fallback for recommendations)."""
+        try:
+            result = self.sp.artist_related_artists(artist_id)
+            return result.get('artists', []) if result else []
+        except Exception as e:
+            print(f"Error fetching related artists for {artist_id}: {e}")
+            return []
+
+    def get_artist_top_tracks(self, artist_id: str, country: str = 'US') -> List[Dict[str, Any]]:
+        """Get top tracks for an artist (fallback for recommendations)."""
+        try:
+            result = self.sp.artist_top_tracks(artist_id, country=country)
+            return result.get('tracks', []) if result else []
+        except Exception as e:
+            print(f"Error fetching top tracks for artist {artist_id}: {e}")
             return []
