@@ -1,10 +1,11 @@
 import os
-from fastapi import FastAPI, HTTPException, Body
-from pydantic import BaseModel, Field, validator
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 from dotenv import load_dotenv
 
 from src.services.spotify import SpotifyService
+from src.services.soundcharts import SoundchartsService
 from src.services.cache import CacheService
 from src.core.engine import RecommendationEngine
 
@@ -18,8 +19,10 @@ app = FastAPI(
 
 # Initialize services
 spotify_service = SpotifyService()
+soundcharts_service = SoundchartsService()
 cache_service = CacheService()
-engine = RecommendationEngine(spotify_service, cache_service)
+engine = RecommendationEngine(spotify_service, soundcharts_service, cache_service)
+
 
 # Schemas
 class Preferences(BaseModel):
@@ -30,9 +33,13 @@ class Preferences(BaseModel):
     recency_bias: float = Field(0.0, ge=-1.0, le=1.0)
     tempo_match: float = Field(0.5, ge=0.0, le=1.0)
 
+
 class RecommendRequest(BaseModel):
-    listening_history: List[str] = Field(..., min_length=1, description="List of track IDs (Spotify IDs or URIs)")
+    listening_history: List[str] = Field(
+        ..., min_length=1, description="List of track IDs (Spotify IDs or URIs)"
+    )
     preferences: Optional[Preferences] = Field(default_factory=Preferences)
+
 
 class RecommendResponse(BaseModel):
     track_id: str
@@ -40,15 +47,21 @@ class RecommendResponse(BaseModel):
     confidence: float
     reasoning: Dict[str, Any]
 
+
 @app.get("/health")
 def health_check():
     return {"status": "healthy"}
+
 
 @app.post("/recommend", response_model=RecommendResponse)
 async def get_recommendation(request: RecommendRequest):
     """
     Generate a music recommendation based on listening history and preferences.
     Stateless: No user data is persisted.
+    
+    Response includes `reasoning.recommendation_type`:
+    - "audio_features": Full Soundcharts-powered recommendation
+    - "metadata_only": Fallback when audio features unavailable
     """
     try:
         # Normalize history IDs (remove spotify:track: prefix if present)
@@ -56,7 +69,7 @@ async def get_recommendation(request: RecommendRequest):
         
         pref_dict = request.preferences.model_dump() if request.preferences else {}
         
-        recommendation = engine.recommend(clean_history, pref_dict)
+        recommendation = await engine.recommend(clean_history, pref_dict)
         
         if not recommendation:
             raise HTTPException(status_code=404, detail="No suitable recommendation found.")
@@ -64,12 +77,14 @@ async def get_recommendation(request: RecommendRequest):
         return recommendation
         
     except HTTPException:
-        # Re-raise HTTP exceptions (like 404) to avoid generic 500 handler
         raise
     except Exception as e:
-        # In production, we'd log this properly
         print(f"API Error: {e}")
-        raise HTTPException(status_code=500, detail="An internal error occurred while processing recommendations.")
+        raise HTTPException(
+            status_code=500, 
+            detail="An internal error occurred while processing recommendations."
+        )
+
 
 if __name__ == "__main__":
     import uvicorn
