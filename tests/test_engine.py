@@ -101,7 +101,8 @@ async def test_recommend_with_soundcharts(mock_services, sample_metadata, sample
     
     # Setup mocks
     spotify.get_track_metadata.return_value = sample_metadata
-    soundcharts.search_song_by_isrc = AsyncMock(return_value={'uuid': 'sc-uuid-123'})
+    soundcharts.search_song_by_spotify_id = AsyncMock(return_value={'uuid': 'sc-uuid-123'})
+    soundcharts.search_song_by_isrc = AsyncMock(return_value=None)
     soundcharts.get_audio_features = AsyncMock(return_value=sample_features)
     soundcharts.get_similar_tracks = AsyncMock(return_value=[{'uuid': 'sc-uuid-456'}])
     soundcharts.get_song_metadata = AsyncMock(return_value={
@@ -125,8 +126,8 @@ async def test_recommend_fallback_to_metadata(mock_services, sample_metadata):
     
     # Setup mocks - Soundcharts returns nothing, falls back to Spotify
     spotify.get_track_metadata.return_value = sample_metadata
+    soundcharts.search_song_by_spotify_id = AsyncMock(return_value=None)
     soundcharts.search_song_by_isrc = AsyncMock(return_value=None)
-    soundcharts.search_song = AsyncMock(return_value=None)
     
     # Fallback via related artists
     spotify.get_related_artists.return_value = [{'id': 'artist-2'}]

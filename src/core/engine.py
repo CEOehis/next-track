@@ -157,19 +157,18 @@ class RecommendationEngine:
         return total_score
 
     async def _resolve_soundcharts_uuid(self, spotify_meta: Dict[str, Any]) -> Optional[str]:
-        """Resolve Spotify track to Soundcharts UUID via ISRC or search."""
-        # Try ISRC first
-        isrc = spotify_meta.get('isrc')
-        if isrc:
-            result = await self.soundcharts.search_song_by_isrc(isrc)
+        """Resolve Spotify track to Soundcharts UUID via Spotify ID or ISRC."""
+        # Try Spotify ID first (most direct mapping)
+        track_id = spotify_meta.get('track_id')
+        if track_id:
+            result = await self.soundcharts.search_song_by_spotify_id(track_id)
             if result and result.get('uuid'):
                 return result['uuid']
         
-        # Fallback to title + artist search
-        title = spotify_meta.get('title', '')
-        artist = spotify_meta.get('artist', '')
-        if title and artist:
-            result = await self.soundcharts.search_song(title, artist)
+        # Fallback to ISRC
+        isrc = spotify_meta.get('isrc')
+        if isrc:
+            result = await self.soundcharts.search_song_by_isrc(isrc)
             if result and result.get('uuid'):
                 return result['uuid']
         
