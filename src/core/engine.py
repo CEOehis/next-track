@@ -217,22 +217,23 @@ class RecommendationEngine:
                                 'features': cand_features
                             })
         
-        # Fallback: use Spotify's related artists if no Soundcharts candidates
+        # Fallback: search for tracks by same artist if no Soundcharts candidates
         if not candidates:
             recommendation_type = "metadata_only"
-            artist_id = target_meta.get('artist_id')
-            if artist_id:
-                related_artists = self.spotify.get_related_artists(artist_id)
-                for artist in related_artists[:5]:
-                    top_tracks = self.spotify.get_artist_top_tracks(artist['id'])
-                    for track in top_tracks[:3]:
-                        if track['id'] not in history_ids:
-                            track_meta = self.spotify.get_track_metadata(track['id'])
-                            if track_meta:
-                                candidates.append({
-                                    'metadata': track_meta,
-                                    'features': None
-                                })
+            artist_name = target_meta.get('artist')
+            if artist_name:
+                similar_tracks = self.spotify.search_tracks_by_artist(
+                    artist_name, 
+                    exclude_ids=history_ids, 
+                    limit=10
+                )
+                for track in similar_tracks:
+                    track_meta = self.spotify.get_track_metadata(track['id'])
+                    if track_meta:
+                        candidates.append({
+                            'metadata': track_meta,
+                            'features': None
+                        })
         
         if not candidates:
             return None

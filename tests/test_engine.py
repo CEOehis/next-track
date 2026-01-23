@@ -129,9 +129,8 @@ async def test_recommend_fallback_to_metadata(mock_services, sample_metadata):
     soundcharts.search_song_by_spotify_id = AsyncMock(return_value=None)
     soundcharts.search_song_by_isrc = AsyncMock(return_value=None)
     
-    # Fallback via related artists
-    spotify.get_related_artists.return_value = [{'id': 'artist-2'}]
-    spotify.get_artist_top_tracks.return_value = [{'id': 'fallback-track'}]
+    # Fallback via artist name search
+    spotify.search_tracks_by_artist.return_value = [{'id': 'fallback-track'}]
     
     fallback_meta = sample_metadata.copy()
     fallback_meta['track_id'] = 'fallback-track'

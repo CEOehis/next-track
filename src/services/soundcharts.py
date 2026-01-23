@@ -34,7 +34,7 @@ class SoundchartsService:
         try:
             result = await self.client.song.get_song_by_platform_id(
                 platform="spotify",
-                platform_id=spotify_id
+                identifier=spotify_id
             )
             return result if result else None
         except Exception as e:
