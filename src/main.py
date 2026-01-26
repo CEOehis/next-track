@@ -5,7 +5,7 @@ from typing import List, Optional, Dict, Any
 from dotenv import load_dotenv
 
 from src.services.spotify import SpotifyService
-from src.services.soundcharts import SoundchartsService
+from src.services.reccobeats import ReccoBeatsService
 from src.services.cache import CacheService
 from src.core.engine import RecommendationEngine
 
@@ -19,9 +19,9 @@ app = FastAPI(
 
 # Initialize services
 spotify_service = SpotifyService()
-soundcharts_service = SoundchartsService()
+reccobeats_service = ReccoBeatsService()
 cache_service = CacheService()
-engine = RecommendationEngine(spotify_service, soundcharts_service, cache_service)
+engine = RecommendationEngine(spotify_service, reccobeats_service, cache_service)
 
 
 # Schemas
@@ -60,7 +60,7 @@ async def get_recommendation(request: RecommendRequest):
     Stateless: No user data is persisted.
     
     Response includes `reasoning.recommendation_type`:
-    - "audio_features": Full Soundcharts-powered recommendation
+    - "audio_features": Full ReccoBeats-powered recommendation
     - "metadata_only": Fallback when audio features unavailable
     """
     try:

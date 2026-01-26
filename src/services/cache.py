@@ -1,14 +1,14 @@
 import os
 import json
 import redis
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from dotenv import load_dotenv
 
 load_dotenv()
 
 
 class CacheService:
-    """Cache service using Redis for track metadata, audio features, and ID mappings."""
+    """Cache service using Redis for track metadata and audio features."""
     
     def __init__(self):
         host = os.getenv("REDIS_HOST", "localhost")
@@ -40,55 +40,38 @@ class CacheService:
         except Exception as e:
             print(f"Error caching Spotify metadata for {track_id}: {e}")
 
-    # --- Soundcharts UUID Mapping ---
+    # --- ReccoBeats Audio Features ---
     
-    def get_soundcharts_uuid(self, spotify_id: str) -> Optional[str]:
-        """Retrieve cached Soundcharts UUID for a Spotify track ID."""
+    def get_audio_features(self, track_id: str) -> Optional[Dict[str, Any]]:
+        """Retrieve audio features from cache (keyed by Spotify ID)."""
         if not self.redis:
             return None
-        return self.redis.get(f"sc:uuid:{spotify_id}")
-
-    def set_soundcharts_uuid(self, spotify_id: str, uuid: str, ttl: int = 2592000):
-        """Cache Soundcharts UUID mapping (30 days default)."""
-        if not self.redis:
-            return
-        try:
-            self.redis.setex(f"sc:uuid:{spotify_id}", ttl, uuid)
-        except Exception as e:
-            print(f"Error caching Soundcharts UUID for {spotify_id}: {e}")
-
-    # --- Soundcharts Audio Features ---
-    
-    def get_audio_features(self, song_uuid: str) -> Optional[Dict[str, Any]]:
-        """Retrieve Soundcharts audio features from cache."""
-        if not self.redis:
-            return None
-        data = self.redis.get(f"sc:features:{song_uuid}")
+        data = self.redis.get(f"rb:features:{track_id}")
         return json.loads(data) if data else None
 
-    def set_audio_features(self, song_uuid: str, features: Dict[str, Any], ttl: int = 2592000):
-        """Cache Soundcharts audio features (30 days default)."""
+    def set_audio_features(self, track_id: str, features: Dict[str, Any], ttl: int = 2592000):
+        """Cache audio features (30 days default)."""
         if not self.redis:
             return
         try:
-            self.redis.setex(f"sc:features:{song_uuid}", ttl, json.dumps(features))
+            self.redis.setex(f"rb:features:{track_id}", ttl, json.dumps(features))
         except Exception as e:
-            print(f"Error caching audio features for {song_uuid}: {e}")
+            print(f"Error caching audio features for {track_id}: {e}")
 
-    # --- Soundcharts Song Metadata ---
+    # --- ReccoBeats Recommendations ---
     
-    def get_soundcharts_metadata(self, song_uuid: str) -> Optional[Dict[str, Any]]:
-        """Retrieve Soundcharts song metadata from cache."""
+    def get_recommendations(self, cache_key: str) -> Optional[List[Dict[str, Any]]]:
+        """Retrieve cached recommendations."""
         if not self.redis:
             return None
-        data = self.redis.get(f"sc:meta:{song_uuid}")
+        data = self.redis.get(f"rb:recs:{cache_key}")
         return json.loads(data) if data else None
 
-    def set_soundcharts_metadata(self, song_uuid: str, metadata: Dict[str, Any], ttl: int = 604800):
-        """Cache Soundcharts song metadata (7 days default)."""
+    def set_recommendations(self, cache_key: str, recs: List[Dict[str, Any]], ttl: int = 3600):
+        """Cache recommendations (1 hour default)."""
         if not self.redis:
             return
         try:
-            self.redis.setex(f"sc:meta:{song_uuid}", ttl, json.dumps(metadata))
+            self.redis.setex(f"rb:recs:{cache_key}", ttl, json.dumps(recs))
         except Exception as e:
-            print(f"Error caching Soundcharts metadata for {song_uuid}: {e}")
+            print(f"Error caching recommendations for {cache_key}: {e}")

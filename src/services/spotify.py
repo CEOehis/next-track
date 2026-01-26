@@ -70,26 +70,4 @@ class SpotifyService:
             print(f"Error fetching artist {artist_id} genres: {e}")
             return []
 
-    def search_tracks_by_artist(self, artist_name: str, exclude_ids: List[str] = None, limit: int = 10) -> List[Dict[str, Any]]:
-        """Search for tracks by artist name (fallback for recommendations)."""
-        try:
-            results = self.sp.search(q=f'artist:{artist_name}', type='track', limit=limit)
-            tracks = results.get('tracks', {}).get('items', [])
-            
-            if exclude_ids:
-                tracks = [t for t in tracks if t['id'] not in exclude_ids]
-            
-            return tracks
-        except Exception as e:
-            print(f"Error searching tracks by artist {artist_name}: {e}")
-            return []
-
-    def get_artist_top_tracks(self, artist_id: str, country: str = 'US') -> List[Dict[str, Any]]:
-        """Get top tracks for an artist (fallback for recommendations)."""
-        try:
-            result = self.sp.artist_top_tracks(artist_id, country=country)
-            return result.get('tracks', []) if result else []
-        except Exception as e:
-            print(f"Error fetching top tracks for artist {artist_id}: {e}")
-            return []
 

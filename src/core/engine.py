@@ -2,21 +2,21 @@ import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 from typing import List, Dict, Any, Optional
 from src.services.spotify import SpotifyService
-from src.services.soundcharts import SoundchartsService
+from src.services.reccobeats import ReccoBeatsService
 from src.services.cache import CacheService
 
 
 class RecommendationEngine:
-    """Recommendation engine using Soundcharts for audio features with Spotify fallback."""
+    """Recommendation engine using ReccoBeats for audio features with hybrid scoring."""
     
     def __init__(
         self, 
         spotify_service: SpotifyService, 
-        soundcharts_service: SoundchartsService,
+        reccobeats_service: ReccoBeatsService,
         cache_service: CacheService
     ):
         self.spotify = spotify_service
-        self.soundcharts = soundcharts_service
+        self.reccobeats = reccobeats_service
         self.cache = cache_service
         
         # Internal weights 
@@ -156,30 +156,41 @@ class RecommendationEngine:
         
         return total_score
 
-    async def _resolve_soundcharts_uuid(self, spotify_meta: Dict[str, Any]) -> Optional[str]:
-        """Resolve Spotify track to Soundcharts UUID via Spotify ID or ISRC."""
-        # Try Spotify ID first (most direct mapping)
-        track_id = spotify_meta.get('track_id')
-        if track_id:
-            result = await self.soundcharts.search_song_by_spotify_id(track_id)
-            if result and result.get('uuid'):
-                return result['uuid']
+    def _build_target_features(
+        self,
+        seed_features: Dict[str, Any],
+        preferences: Dict[str, float]
+    ) -> Dict[str, float]:
+        """Apply user preferences to seed features → ReccoBeats query params."""
+        targets = {}
         
-        # Fallback to ISRC
-        isrc = spotify_meta.get('isrc')
-        if isrc:
-            result = await self.soundcharts.search_song_by_isrc(isrc)
-            if result and result.get('uuid'):
-                return result['uuid']
+        # Energy shift
+        energy_shift = preferences.get('energy_shift', 0.0)
+        if energy_shift != 0.0:
+            targets['energy'] = max(0.0, min(1.0, seed_features.get('energy', 0.5) + energy_shift))
         
-        return None
+        # Valence shift
+        valence_shift = preferences.get('valence_shift', 0.0)
+        if valence_shift != 0.0:
+            targets['valence'] = max(0.0, min(1.0, seed_features.get('valence', 0.5) + valence_shift))
+        
+        # Tempo match — pass seed tempo if user wants strong tempo matching
+        tempo_match = preferences.get('tempo_match', 0.5)
+        if tempo_match > 0.7 and seed_features.get('tempo'):
+            targets['tempo'] = seed_features['tempo']
+        
+        # Diversity → featureWeight (less diverse = stricter features)
+        diversity = preferences.get('diversity', 0.5)
+        targets['featureWeight'] = max(1.0, min(5.0, 1.0 + (1.0 - diversity) * 4.0))
+        
+        return targets
 
     async def recommend(
         self, 
         history_ids: List[str], 
         preferences: Dict[str, float]
     ) -> Optional[Dict[str, Any]]:
-        """Main recommendation entry point."""
+        """Main recommendation entry point using hybrid ReccoBeats + own scoring."""
         if not history_ids:
             return None
         
@@ -190,51 +201,63 @@ class RecommendationEngine:
         if not target_meta:
             return None
         
-        # Try to resolve to Soundcharts and get audio features
-        target_uuid = await self._resolve_soundcharts_uuid(target_meta)
-        target_features = None
+        # Get audio features for seed track from ReccoBeats (accepts Spotify IDs)
+        target_features = await self.reccobeats.get_audio_features(last_track_id)
+        
         candidates = []
         recommendation_type = "metadata_only"
         
-        if target_uuid:
-            # Get audio features from Soundcharts
-            target_features = await self.soundcharts.get_audio_features(target_uuid)
+        if target_features:
+            # Compute target features with user preferences applied
+            feature_targets = self._build_target_features(target_features, preferences)
             
-            # Get similar tracks from Soundcharts
-            similar_tracks = await self.soundcharts.get_similar_tracks(target_uuid, limit=20)
+            # Use up to last 5 tracks as seeds for ReccoBeats
+            seeds = history_ids[-5:]
             
-            if similar_tracks:
+            # Get candidates from ReccoBeats with preference pre-filtering
+            rec_tracks = await self.reccobeats.get_recommendations(
+                seeds=seeds,
+                size=20,
+                **feature_targets
+            )
+            
+            if rec_tracks:
                 recommendation_type = "audio_features"
-                for track in similar_tracks:
-                    cand_uuid = track.get('uuid')
-                    if cand_uuid:
-                        cand_meta = await self.soundcharts.get_song_metadata(cand_uuid)
-                        cand_features = await self.soundcharts.get_audio_features(cand_uuid)
-                        if cand_meta:
-                            candidates.append({
-                                'uuid': cand_uuid,
-                                'metadata': cand_meta,
-                                'features': cand_features
-                            })
+                
+                # Extract Spotify IDs from candidates for bulk audio features
+                candidate_spotify_ids = []
+                for track in rec_tracks:
+                    spotify_id = self._extract_spotify_id(track)
+                    if spotify_id and spotify_id not in history_ids:
+                        candidate_spotify_ids.append(spotify_id)
+                
+                # Bulk fetch audio features for all candidates
+                bulk_features = await self.reccobeats.get_bulk_audio_features(candidate_spotify_ids)
+                
+                for track in rec_tracks:
+                    track_spotify_id = self._extract_spotify_id(track)
+                    if not track_spotify_id or track_spotify_id in history_ids:
+                        continue
+                    
+                    cand_features = bulk_features.get(track_spotify_id)
+                    
+                    # Build candidate metadata from ReccoBeats data
+                    cand_meta = {
+                        'track_id': track_spotify_id,
+                        'title': track.get('trackTitle'),
+                        'artist': track.get('artists', [{}])[0].get('name') if track.get('artists') else None,
+                        'album': None,
+                        'year': None,
+                        'popularity': track.get('popularity'),
+                        'genres': [],
+                    }
+                    
+                    candidates.append({
+                        'metadata': cand_meta,
+                        'features': cand_features
+                    })
         
-        # Fallback: search for tracks by same artist if no Soundcharts candidates
-        if not candidates:
-            recommendation_type = "metadata_only"
-            artist_name = target_meta.get('artist')
-            if artist_name:
-                similar_tracks = self.spotify.search_tracks_by_artist(
-                    artist_name, 
-                    exclude_ids=history_ids, 
-                    limit=10
-                )
-                for track in similar_tracks:
-                    track_meta = self.spotify.get_track_metadata(track['id'])
-                    if track_meta:
-                        candidates.append({
-                            'metadata': track_meta,
-                            'features': None
-                        })
-        
+        # Fallback: if no ReccoBeats candidates, return None
         if not candidates:
             return None
         
@@ -245,10 +268,6 @@ class RecommendationEngine:
         for cand in candidates:
             cand_meta = cand.get('metadata', {})
             cand_features = cand.get('features')
-            
-            # Skip if already in history
-            if cand_meta.get('track_id') in history_ids:
-                continue
             
             score = self.calculate_score(
                 target_meta, target_features,
@@ -266,10 +285,10 @@ class RecommendationEngine:
         cand_meta = best_candidate.get('metadata', {})
         
         return {
-            "track_id": cand_meta.get('track_id') or best_candidate.get('uuid'),
+            "track_id": cand_meta.get('track_id'),
             "metadata": {
-                "title": cand_meta.get('title') or cand_meta.get('name'),
-                "artist": cand_meta.get('artist') or cand_meta.get('artistName'),
+                "title": cand_meta.get('title'),
+                "artist": cand_meta.get('artist'),
                 "album": cand_meta.get('album'),
                 "year": cand_meta.get('year'),
             },
@@ -284,3 +303,11 @@ class RecommendationEngine:
                 "feature_similarity": round(max_score, 2)
             }
         }
+
+    def _extract_spotify_id(self, track: Dict[str, Any]) -> Optional[str]:
+        """Extract Spotify track ID from ReccoBeats track data."""
+        href = track.get('href', '')
+        if 'open.spotify.com/track/' in href:
+            return href.split('open.spotify.com/track/')[-1].split('?')[0]
+        # If no Spotify href, use ReccoBeats ID as fallback
+        return track.get('id')

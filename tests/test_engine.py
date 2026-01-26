@@ -6,9 +6,9 @@ from src.core.engine import RecommendationEngine
 @pytest.fixture
 def mock_services():
     spotify = MagicMock()
-    soundcharts = MagicMock()
+    reccobeats = MagicMock()
     cache = MagicMock()
-    return spotify, soundcharts, cache
+    return spotify, reccobeats, cache
 
 
 @pytest.fixture
@@ -42,8 +42,8 @@ def sample_features():
 
 
 def test_calculate_score_with_audio_features(mock_services, sample_metadata, sample_features):
-    spotify, soundcharts, cache = mock_services
-    engine = RecommendationEngine(spotify, soundcharts, cache)
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
     
     # Identical features should have high score
     score = engine.calculate_score(
@@ -55,8 +55,8 @@ def test_calculate_score_with_audio_features(mock_services, sample_metadata, sam
 
 
 def test_calculate_score_metadata_only(mock_services, sample_metadata):
-    spotify, soundcharts, cache = mock_services
-    engine = RecommendationEngine(spotify, soundcharts, cache)
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
     
     # No audio features, uses metadata fallback
     score = engine.calculate_score(
@@ -69,8 +69,8 @@ def test_calculate_score_metadata_only(mock_services, sample_metadata):
 
 
 def test_calculate_score_with_energy_shift(mock_services, sample_metadata, sample_features):
-    spotify, soundcharts, cache = mock_services
-    engine = RecommendationEngine(spotify, soundcharts, cache)
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
     
     # Low energy candidate
     low_energy_features = sample_features.copy()
@@ -94,22 +94,43 @@ def test_calculate_score_with_energy_shift(mock_services, sample_metadata, sampl
     assert score2 > score1
 
 
+def test_build_target_features(mock_services, sample_features):
+    """Test that user preferences are correctly mapped to ReccoBeats query params."""
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
+    
+    targets = engine._build_target_features(sample_features, {
+        'energy_shift': 0.2,
+        'valence_shift': -0.3,
+        'diversity': 0.3
+    })
+    
+    assert targets['energy'] == pytest.approx(1.0)  # 0.8 + 0.2 = 1.0
+    assert targets['valence'] == pytest.approx(0.2)  # 0.5 - 0.3 = 0.2
+    assert targets['featureWeight'] >= 1.0
+
+
 @pytest.mark.asyncio
-async def test_recommend_with_soundcharts(mock_services, sample_metadata, sample_features):
-    spotify, soundcharts, cache = mock_services
-    engine = RecommendationEngine(spotify, soundcharts, cache)
+async def test_recommend_with_audio_features(mock_services, sample_metadata, sample_features):
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
     
     # Setup mocks
     spotify.get_track_metadata.return_value = sample_metadata
-    soundcharts.search_song_by_spotify_id = AsyncMock(return_value={'uuid': 'sc-uuid-123'})
-    soundcharts.search_song_by_isrc = AsyncMock(return_value=None)
-    soundcharts.get_audio_features = AsyncMock(return_value=sample_features)
-    soundcharts.get_similar_tracks = AsyncMock(return_value=[{'uuid': 'sc-uuid-456'}])
-    soundcharts.get_song_metadata = AsyncMock(return_value={
-        'title': 'Similar Song',
-        'artist': 'Artist B',
-        'album': 'Album Y',
-        'year': 2021
+    
+    # ReccoBeats returns audio features and recommendations
+    reccobeats.get_audio_features = AsyncMock(return_value=sample_features)
+    reccobeats.get_recommendations = AsyncMock(return_value=[
+        {
+            'id': 'rb-uuid-456',
+            'trackTitle': 'Similar Song',
+            'artists': [{'id': 'a2', 'name': 'Artist B', 'href': 'https://open.spotify.com/artist/xxx'}],
+            'href': 'https://open.spotify.com/track/rec_track_1',
+            'popularity': 70
+        }
+    ])
+    reccobeats.get_bulk_audio_features = AsyncMock(return_value={
+        'rec_track_1': sample_features
     })
     
     result = await engine.recommend(['track1'], {})
@@ -120,24 +141,14 @@ async def test_recommend_with_soundcharts(mock_services, sample_metadata, sample
 
 
 @pytest.mark.asyncio
-async def test_recommend_fallback_to_metadata(mock_services, sample_metadata):
-    spotify, soundcharts, cache = mock_services
-    engine = RecommendationEngine(spotify, soundcharts, cache)
+async def test_recommend_no_candidates(mock_services, sample_metadata):
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
     
-    # Setup mocks - Soundcharts returns nothing, falls back to Spotify
+    # ReccoBeats returns no features → no candidates
     spotify.get_track_metadata.return_value = sample_metadata
-    soundcharts.search_song_by_spotify_id = AsyncMock(return_value=None)
-    soundcharts.search_song_by_isrc = AsyncMock(return_value=None)
-    
-    # Fallback via artist name search
-    spotify.search_tracks_by_artist.return_value = [{'id': 'fallback-track'}]
-    
-    fallback_meta = sample_metadata.copy()
-    fallback_meta['track_id'] = 'fallback-track'
-    fallback_meta['title'] = 'Fallback Song'
-    spotify.get_track_metadata.side_effect = [sample_metadata, fallback_meta]
+    reccobeats.get_audio_features = AsyncMock(return_value=None)
     
     result = await engine.recommend(['track1'], {})
     
-    assert result is not None
-    assert result['reasoning']['recommendation_type'] == 'metadata_only'
+    assert result is None
