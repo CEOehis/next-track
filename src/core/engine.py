@@ -194,15 +194,23 @@ class RecommendationEngine:
         if not history_ids:
             return None
         
-        # Get metadata for the most recent track (seed)
+        # 1. Get metadata for the most recent track (seed) — cache first
         last_track_id = history_ids[-1]
-        target_meta = self.spotify.get_track_metadata(last_track_id)
+        target_meta = self.cache.get_spotify_metadata(last_track_id)
+        if not target_meta:
+            target_meta = self.spotify.get_track_metadata(last_track_id)
+            if target_meta:
+                self.cache.set_spotify_metadata(last_track_id, target_meta)
         
         if not target_meta:
             return None
         
-        # Get audio features for seed track from ReccoBeats (accepts Spotify IDs)
-        target_features = await self.reccobeats.get_audio_features(last_track_id)
+        # 2. Get audio features for seed track — cache first
+        target_features = self.cache.get_audio_features(last_track_id)
+        if not target_features:
+            target_features = await self.reccobeats.get_audio_features(last_track_id)
+            if target_features:
+                self.cache.set_audio_features(last_track_id, target_features)
         
         candidates = []
         recommendation_type = "metadata_only"
@@ -214,25 +222,47 @@ class RecommendationEngine:
             # Use up to last 5 tracks as seeds for ReccoBeats
             seeds = history_ids[-5:]
             
-            # Get candidates from ReccoBeats with preference pre-filtering
-            rec_tracks = await self.reccobeats.get_recommendations(
-                seeds=seeds,
-                size=20,
-                **feature_targets
-            )
+            # 3. Get candidates from ReccoBeats — cache first
+            import hashlib
+            rec_cache_key = hashlib.md5(
+                f"{sorted(seeds)}:{sorted(feature_targets.items())}".encode()
+            ).hexdigest()
+            
+            rec_tracks = self.cache.get_recommendations(rec_cache_key)
+            if not rec_tracks:
+                rec_tracks = await self.reccobeats.get_recommendations(
+                    seeds=seeds,
+                    size=20,
+                    **feature_targets
+                )
+                if rec_tracks:
+                    self.cache.set_recommendations(rec_cache_key, rec_tracks)
             
             if rec_tracks:
                 recommendation_type = "audio_features"
                 
-                # Extract Spotify IDs from candidates for bulk audio features
+                # Extract Spotify IDs from candidates
                 candidate_spotify_ids = []
                 for track in rec_tracks:
                     spotify_id = self._extract_spotify_id(track)
                     if spotify_id and spotify_id not in history_ids:
                         candidate_spotify_ids.append(spotify_id)
                 
-                # Bulk fetch audio features for all candidates
-                bulk_features = await self.reccobeats.get_bulk_audio_features(candidate_spotify_ids)
+                # 4. Bulk fetch audio features — skip already-cached IDs
+                bulk_features = {}
+                uncached_ids = []
+                for sid in candidate_spotify_ids:
+                    cached = self.cache.get_audio_features(sid)
+                    if cached:
+                        bulk_features[sid] = cached
+                    else:
+                        uncached_ids.append(sid)
+                
+                if uncached_ids:
+                    fresh = await self.reccobeats.get_bulk_audio_features(uncached_ids)
+                    for sid, features in fresh.items():
+                        self.cache.set_audio_features(sid, features)
+                        bulk_features[sid] = features
                 
                 for track in rec_tracks:
                     track_spotify_id = self._extract_spotify_id(track)

@@ -8,6 +8,10 @@ def mock_services():
     spotify = MagicMock()
     reccobeats = MagicMock()
     cache = MagicMock()
+    # Cache should miss (return None) so tests exercise the API mocks
+    cache.get_spotify_metadata.return_value = None
+    cache.get_audio_features.return_value = None
+    cache.get_recommendations.return_value = None
     return spotify, reccobeats, cache
 
 
