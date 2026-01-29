@@ -1,5 +1,7 @@
-from typing import List, Optional, Dict, Any
+from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel, Field
+
 
 class AudioFeatures(BaseModel):
     tempo: float
@@ -14,6 +16,7 @@ class AudioFeatures(BaseModel):
     key: int
     mode: int
 
+
 class TrackMetadata(BaseModel):
     track_id: str
     title: str
@@ -24,10 +27,11 @@ class TrackMetadata(BaseModel):
     duration_ms: Optional[int] = None
     popularity: Optional[int] = None
 
+
 class Track(BaseModel):
     metadata: TrackMetadata
     features: Optional[AudioFeatures] = None
-    
+
     @property
     def id(self) -> str:
         return self.metadata.track_id

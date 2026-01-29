@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NextTrack | Privacy-First Music</title>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600&display=swap"
+        rel="stylesheet">
+
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="/static/css/style.css">
+
+    <!-- Phosphor Icons for UI Elements -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+</head>
+
+<body>
+    <div class="background-effects">
+        <div class="glow-orb orb-1"></div>
+        <div class="glow-orb orb-2"></div>
+        <div class="glow-orb orb-3"></div>
+    </div>
+
+    <nav class="navbar">
+        <div class="logo">
+            <i class="ph-fill ph-waveform"></i>
+            <span>NextTrack</span>
+        </div>
+    </nav>
+
+    <main class="container">
+        <header class="hero">
+            <h1>Discover Your <span class="text-gradient">NextTrack</span></h1>
+            <p>High-quality music recommendations powered by advanced audio features. No profiles, no tracking, just
+                music.</p>
+        </header>
+
+        <div class="app-layout">
+            <!-- Left Column: Input and Preferences -->
+            <section class="controls-panel panel glass">
+
+                <div class="section-block">
+                    <div class="section-header">
+                        <h2><i class="ph ph-playlist"></i> Listening History</h2>
+                        <span class="tooltip-icon" title="Required: Add seed tracks to base your recommendation on"><i
+                                class="ph ph-info"></i></span>
+                    </div>
+
+                    <div class="search-container">
+                        <div class="input-group">
+                            <i class="ph ph-magnifying-glass search-icon"></i>
+                            <input type="text" id="trackSearch" placeholder="Search for tracks to add...">
+                            <!-- Dropdown for manual track search results will be injected here via JS -->
+                            <div id="searchResults" class="search-results hidden"></div>
+                        </div>
+                    </div>
+
+                    <div id="historyList" class="history-list">
+                        <!-- History items injected here -->
+                        <div class="empty-state">
+                            <i class="ph ph-ghost"></i>
+                            <p>No tracks added yet. Search above to build your seed.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section-divider"></div>
+
+                <div class="section-block">
+                    <div class="section-header">
+                        <h2><i class="ph ph-sliders"></i> Adjust Preferences</h2>
+                        <button id="resetPrefs" class="btn-icon" title="Reset to defaults"><i
+                                class="ph ph-arrow-counter-clockwise"></i></button>
+                    </div>
+
+                    <div class="sliders-grid">
+                        <div class="slider-group">
+                            <div class="slider-labels">
+                                <label for="pref-diversity">Diversity</label>
+                                <span class="val-display" id="val-diversity">0.5</span>
+                            </div>
+                            <input type="range" id="pref-diversity" min="0" max="1" step="0.1" value="0.5">
+                            <div class="slider-hints"><span>Similar</span><span>Diverse</span></div>
+                        </div>
+
+                        <div class="slider-group">
+                            <div class="slider-labels">
+                                <label for="pref-energy_shift">Energy Shift</label>
+                                <span class="val-display" id="val-energy_shift">0.0</span>
+                            </div>
+                            <input type="range" id="pref-energy_shift" min="-1" max="1" step="0.1" value="0">
+                            <div class="slider-hints"><span>Calmer</span><span>Default</span><span>More Energetic</span>
+                            </div>
+                        </div>
+
+                        <div class="slider-group">
+                            <div class="slider-labels">
+                                <label for="pref-valence_shift">Valence Shift (Mood)</label>
+                                <span class="val-display" id="val-valence_shift">0.0</span>
+                            </div>
+                            <input type="range" id="pref-valence_shift" min="-1" max="1" step="0.1" value="0">
+                            <div class="slider-hints"><span>Melancholic</span><span>Default</span><span>Cheerful</span>
+                            </div>
+                        </div>
+
+                        <div class="slider-group">
+                            <div class="slider-labels">
+                                <label for="pref-genre_strictness">Genre Strictness</label>
+                                <span class="val-display" id="val-genre_strictness">0.5</span>
+                            </div>
+                            <input type="range" id="pref-genre_strictness" min="0" max="1" step="0.1" value="0.5">
+                            <div class="slider-hints"><span>Explore</span><span>Match</span></div>
+                        </div>
+
+                        <div class="slider-group">
+                            <div class="slider-labels">
+                                <label for="pref-recency_bias">Recency Bias</label>
+                                <span class="val-display" id="val-recency_bias">0.0</span>
+                            </div>
+                            <input type="range" id="pref-recency_bias" min="-1" max="1" step="0.1" value="0">
+                            <div class="slider-hints"><span>Older</span><span>Neutral</span><span>Newer</span></div>
+                        </div>
+
+                        <div class="slider-group">
+                            <div class="slider-labels">
+                                <label for="pref-tempo_match">Tempo Match</label>
+                                <span class="val-display" id="val-tempo_match">0.5</span>
+                            </div>
+                            <input type="range" id="pref-tempo_match" min="0" max="1" step="0.1" value="0.5">
+                            <div class="slider-hints"><span>Ignore</span><span>Strict</span></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="action-block">
+                    <button id="generateBtn" class="btn-primary" disabled>
+                        <i class="ph-bold ph-magic-wand"></i>
+                        <span>Generate Recommendation</span>
+                    </button>
+                    <p class="error-msg" id="formError"></p>
+                </div>
+
+            </section>
+
+            <!-- Right Column: Recommendation Result -->
+            <section class="results-panel panel glass">
+
+                <!-- Initial State -->
+                <div id="resultInitialState" class="result-state active">
+                    <div class="illustration-placeholder">
+                        <i class="ph-duotone ph-vinyl-record"></i>
+                    </div>
+                    <h3>Ready to spark discovery</h3>
+                    <p>Add seed tracks and tweak preferences to generate your personalized next track.</p>
+                </div>
+
+                <!-- Loading State -->
+                <div id="resultLoadingState" class="result-state">
+                    <div class="loader-waves">
+                        <div class="wave"></div>
+                        <div class="wave"></div>
+                        <div class="wave"></div>
+                        <div class="wave"></div>
+                        <div class="wave"></div>
+                    </div>
+                    <h3>Analyzing Audio Features</h3>
+                    <p class="loading-subtext">Calculating vectors and metadata matches in real-time...</p>
+                </div>
+
+                <!-- Success State -->
+                <div id="resultSuccessState" class="result-state recommendation-card">
+                    <div class="recommendation-header">
+                        <span class="badge match-badge">
+                            <i class="ph-fill ph-check-circle"></i>
+                            <span id="confidenceScore">0%</span> Match
+                        </span>
+                        <div class="actions">
+                            <button id="restartBtn" class="btn-secondary btn-small">
+                                <i class="ph ph-arrow-counter-clockwise"></i> Clear Target
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="track-display">
+                        <img id="albumArt" src="" alt="Album Art" class="album-art shadow-hover">
+                        <div class="track-info">
+                            <h2 id="trackTitle">Track Title</h2>
+                            <p id="trackArtist" class="artist-name">Artist Name</p>
+                            <p id="trackAlbum" class="album-name">Album Name • Year</p>
+                            <div class="track-tags" id="trackGenres">
+                                <!-- Tags injected here -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Spotify Embed Player -->
+                    <div class="player-container mt-4">
+                        <iframe id="spotifyPlayer" src="" width="100%" height="152" frameborder="0"
+                            allowtransparency="true" allow="encrypted-media"></iframe>
+                    </div>
+
+                    <div class="reasoning-block">
+                        <h4><i class="ph ph-brain"></i> Why this track?</h4>
+                        <div class="reasoning-content">
+                            <p id="reasoningPrimary" class="primary-reason">Primary reason</p>
+                            <ul id="reasoningSecondary" class="secondary-reasons">
+                                <!-- Secondary reasoning list items -->
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Error State -->
+                <div id="resultErrorState" class="result-state error-state">
+                    <i class="ph-fill ph-warning-circle text-red"></i>
+                    <h3>Engine Fault</h3>
+                    <p id="errorDescription">Could not find a suitable recommendation.</p>
+                    <button id="retryBtn" class="btn-secondary mt-2">Adjust Preferences & Retry</button>
+                </div>
+
+            </section>
+        </div>
+    </main>
+
+    <script src="/static/js/app.js"></script>
+</body>
+
+</html>

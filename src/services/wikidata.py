@@ -1,13 +1,15 @@
+from typing import Any, Dict, List, Optional
+
 import httpx
-from typing import List, Dict, Any, Optional
+
 
 class WikidataService:
     WIKIDATA_SPARQL_URL = "https://query.wikidata.org/sparql"
-    
+
     def __init__(self):
         self.headers = {
             "User-Agent": "NextTrack/1.0 (https://github.com/ceoehis/nexttrack; your-email@example.com)",
-            "Accept": "application/sparql-results+json"
+            "Accept": "application/sparql-results+json",
         }
 
     async def get_artist_info(self, artist_name: str) -> Dict[str, Any]:
@@ -26,23 +28,37 @@ class WikidataService:
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.get(
-                    self.WIKIDATA_SPARQL_URL, 
-                    params={'query': query},
+                    self.WIKIDATA_SPARQL_URL,
+                    params={"query": query},
                     headers=self.headers,
-                    timeout=10.0
+                    timeout=10.0,
                 )
                 if response.status_code == 200:
                     data = response.json()
-                    results = data.get('results', {}).get('bindings', [])
+                    results = data.get("results", {}).get("bindings", [])
                     if not results:
                         return {}
-                    
+
                     # Consolidate results
                     artist_info = {
-                        'name': artist_name,
-                        'genres': list(set(r['genreLabel']['value'] for r in results if 'genreLabel' in r)),
-                        'country': results[0]['countryLabel']['value'] if 'countryLabel' in results[0] else None,
-                        'birth_date': results[0]['birthDate']['value'] if 'birthDate' in results[0] else None
+                        "name": artist_name,
+                        "genres": list(
+                            set(
+                                r["genreLabel"]["value"]
+                                for r in results
+                                if "genreLabel" in r
+                            )
+                        ),
+                        "country": (
+                            results[0]["countryLabel"]["value"]
+                            if "countryLabel" in results[0]
+                            else None
+                        ),
+                        "birth_date": (
+                            results[0]["birthDate"]["value"]
+                            if "birthDate" in results[0]
+                            else None
+                        ),
                     }
                     return artist_info
                 return {}
@@ -62,14 +78,17 @@ class WikidataService:
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.get(
-                    self.WIKIDATA_SPARQL_URL, 
-                    params={'query': query},
+                    self.WIKIDATA_SPARQL_URL,
+                    params={"query": query},
                     headers=self.headers,
-                    timeout=10.0
+                    timeout=10.0,
                 )
                 if response.status_code == 200:
                     data = response.json()
-                    return [r['relatedLabel']['value'] for r in data.get('results', {}).get('bindings', [])]
+                    return [
+                        r["relatedLabel"]["value"]
+                        for r in data.get("results", {}).get("bindings", [])
+                    ]
                 return []
         except Exception as e:
             print(f"Error querying Wikidata genres for {genre_name}: {e}")

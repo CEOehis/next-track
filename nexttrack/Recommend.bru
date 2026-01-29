@@ -5,11 +5,23 @@ meta {
 }
 
 post {
-  url: localhost:8000/recommend
-  body: none
+  url: http://localhost:8000/recommend
+  body: json
   auth: inherit
+}
+
+body:json {
+  {
+    "listening_history": ["3cGB8y7v1zrsDvpXZeYm5V"],
+    "preferences": {
+      "diversity": 0.5,
+      "energy_shift": 0.1
+    }
+  }
+  
 }
 
 settings {
   encodeUrl: true
+  timeout: 0
 }
