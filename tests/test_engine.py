@@ -164,3 +164,86 @@ async def test_recommend_no_candidates(mock_services, sample_metadata):
     result = await engine.recommend(["track1"], {})
 
     assert result is None
+
+
+def test_build_session_profile(mock_services, sample_features):
+    """Test that session profile correctly aggregates features and metadata."""
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
+
+    track_data = [
+        {
+            "metadata": {
+                "artist": "Artist A",
+                "genres": ["rock", "indie"],
+                "year": 2018,
+                "popularity": 60,
+            },
+            "features": sample_features,
+        },
+        {
+            "metadata": {
+                "artist": "Artist B",
+                "genres": ["pop", "indie"],
+                "year": 2022,
+                "popularity": 80,
+            },
+            "features": {**sample_features, "energy": 0.4, "valence": 0.9},
+        },
+    ]
+
+    profile = engine._build_session_profile(track_data)
+
+    # Genre union: rock, indie, pop
+    assert profile["genres"] == {"rock", "indie", "pop"}
+    # Both artists present
+    assert profile["artists"] == {"Artist A", "Artist B"}
+    # Features vector exists
+    assert profile["features_vector"] is not None
+    # raw_features reconstructed
+    assert "energy" in profile["raw_features"]
+    # More recent track (index 1) should have higher weight,
+    # so avg energy should be closer to 0.4 than 0.8
+    assert profile["raw_features"]["energy"] < 0.65
+    # Year should be weighted toward 2022
+    assert profile["avg_year"] > 2019
+
+
+@pytest.mark.asyncio
+async def test_recommend_multi_track_history(
+    mock_services, sample_metadata, sample_features
+):
+    """Test that recommend() fetches metadata for all history tracks."""
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
+
+    meta_a = {**sample_metadata, "track_id": "t1", "genres": ["rock"]}
+    meta_b = {**sample_metadata, "track_id": "t2", "genres": ["pop"]}
+
+    # Return different metadata for each track
+    spotify.get_track_metadata.side_effect = lambda tid: (
+        meta_a if tid == "t1" else meta_b if tid == "t2" else None
+    )
+
+    reccobeats.get_audio_features = AsyncMock(return_value=sample_features)
+    reccobeats.get_recommendations = AsyncMock(
+        return_value=[
+            {
+                "id": "rb-uuid-789",
+                "trackTitle": "Multi Rec",
+                "artists": [{"id": "a3", "name": "Artist C", "href": ""}],
+                "href": "https://open.spotify.com/track/rec_track_2",
+                "popularity": 65,
+            }
+        ]
+    )
+    reccobeats.get_bulk_audio_features = AsyncMock(
+        return_value={"rec_track_2": sample_features}
+    )
+
+    result = await engine.recommend(["t1", "t2"], {})
+
+    assert result is not None
+    assert result["reasoning"]["session_tracks_used"] == 2
+    # Both tracks' metadata should have been fetched
+    assert spotify.get_track_metadata.call_count >= 2

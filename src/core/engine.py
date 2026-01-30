@@ -52,6 +52,168 @@ class RecommendationEngine:
         ]
         return np.array(vector).reshape(1, -1)
 
+    def _build_session_profile(
+        self,
+        track_data: List[Dict[str, Any]],
+        decay: float = 0.7,
+    ) -> Dict[str, Any]:
+        """Aggregate metadata and features across history tracks into a session profile.
+
+        Args:
+            track_data: List of {"metadata": ..., "features": ...} dicts,
+                        ordered oldest → newest.
+            decay: Exponential decay factor. Higher = more weight on recent tracks.
+
+        Returns:
+            Session profile dict with: features_vector, genres, artists,
+            avg_year, avg_popularity, raw_features (dict form for _build_target_features).
+        """
+        n = len(track_data)
+
+        # Exponential decay weights: most recent track gets highest weight
+        weights = np.array([decay ** (n - 1 - i) for i in range(n)])
+        weights /= weights.sum()  # normalize to sum to 1
+
+        # Aggregate feature vectors (only tracks that have features)
+        feature_vecs = []
+        feature_weights = []
+        for i, td in enumerate(track_data):
+            if td.get("features"):
+                feature_vecs.append(self._extract_feature_vector(td["features"]))
+                feature_weights.append(weights[i])
+
+        avg_vector = None
+        raw_features = None
+        if feature_vecs:
+            fw = np.array(feature_weights)
+            fw /= fw.sum()
+            stacked = np.vstack(feature_vecs)  # (k, 9)
+            avg_vector = (stacked * fw[:, np.newaxis]).sum(axis=0).reshape(1, -1)
+
+            # Reconstruct a dict form for _build_target_features
+            keys = ["tempo", "energy", "valence", "danceability", "acousticness",
+                    "instrumentalness", "liveness", "speechiness", "loudness"]
+            avg_flat = avg_vector.flatten()
+            raw_features = {}
+            for j, k in enumerate(keys):
+                if k == "tempo":
+                    raw_features[k] = avg_flat[j] * 250.0  # undo normalization
+                elif k == "loudness":
+                    raw_features[k] = avg_flat[j] * 60.0 - 60.0
+                else:
+                    raw_features[k] = float(avg_flat[j])
+
+        # Union genres, collect artists, weighted year/popularity
+        all_genres: set = set()
+        all_artists: set = set()
+        year_sum = 0.0
+        year_weight_sum = 0.0
+        pop_sum = 0.0
+        pop_weight_sum = 0.0
+
+        for i, td in enumerate(track_data):
+            meta = td.get("metadata", {})
+            all_genres.update(meta.get("genres", []))
+            if meta.get("artist"):
+                all_artists.add(meta["artist"])
+            if meta.get("year"):
+                year_sum += meta["year"] * weights[i]
+                year_weight_sum += weights[i]
+            if meta.get("popularity") is not None:
+                pop_sum += meta["popularity"] * weights[i]
+                pop_weight_sum += weights[i]
+
+        return {
+            "features_vector": avg_vector,
+            "raw_features": raw_features,
+            "genres": all_genres,
+            "artists": all_artists,
+            "avg_year": (year_sum / year_weight_sum) if year_weight_sum > 0 else None,
+            "avg_popularity": (pop_sum / pop_weight_sum) if pop_weight_sum > 0 else None,
+        }
+
+    def _calculate_session_score(
+        self,
+        session: Dict[str, Any],
+        candidate_meta: Dict[str, Any],
+        candidate_features: Optional[Dict[str, Any]],
+        preferences: Dict[str, float],
+    ) -> float:
+        """Score a candidate against the aggregated session profile."""
+        session_vec = session.get("features_vector")
+
+        if session_vec is not None and candidate_features:
+            # Apply preference shifts to session vector
+            shifted = session_vec.copy()
+            shifted[0, 1] = np.clip(
+                shifted[0, 1] + preferences.get("energy_shift", 0.0), 0.0, 1.0
+            )
+            shifted[0, 2] = np.clip(
+                shifted[0, 2] + preferences.get("valence_shift", 0.0), 0.0, 1.0
+            )
+            cand_vec = self._extract_feature_vector(candidate_features)
+            audio_sim = float(cosine_similarity(shifted, cand_vec)[0][0])
+
+            # Genre overlap against session's union of genres
+            cand_genres = set(candidate_meta.get("genres", []))
+            genre_match = 0.0
+            if session["genres"] and cand_genres:
+                common = session["genres"].intersection(cand_genres)
+                genre_match = len(common) / max(len(session["genres"]), len(cand_genres))
+
+            # Artist match against session's artist set
+            artist_match = (
+                1.0 if candidate_meta.get("artist") in session["artists"] else 0.0
+            )
+
+            # Year proximity to session's weighted average year
+            year_score = 0.5
+            if session["avg_year"] and candidate_meta.get("year"):
+                diff = abs(session["avg_year"] - candidate_meta["year"])
+                year_score = max(0, 1.0 - (diff / 50.0))
+
+            total = (
+                audio_sim * self.weights["audio_features"]
+                + genre_match * self.weights["genre"]
+                + artist_match * self.weights["artist"]
+                + year_score * self.weights["year"]
+            )
+        else:
+            # Metadata-only fallback using session profile
+            cand_genres = set(candidate_meta.get("genres", []))
+            genre_match = 0.0
+            if session["genres"] and cand_genres:
+                common = session["genres"].intersection(cand_genres)
+                genre_match = len(common) / max(len(session["genres"]), len(cand_genres))
+
+            artist_match = (
+                1.0 if candidate_meta.get("artist") in session["artists"] else 0.0
+            )
+
+            year_score = 0.5
+            if session["avg_year"] and candidate_meta.get("year"):
+                diff = abs(session["avg_year"] - candidate_meta["year"])
+                year_score = max(0, 1.0 - (diff / 50.0))
+
+            pop_score = 0.5
+            if session["avg_popularity"] is not None and candidate_meta.get("popularity") is not None:
+                pop_diff = abs(session["avg_popularity"] - candidate_meta["popularity"])
+                pop_score = max(0, 1.0 - (pop_diff / 100.0))
+
+            total = (
+                genre_match * self.fallback_weights["genre"]
+                + artist_match * self.fallback_weights["artist"]
+                + year_score * self.fallback_weights["year"]
+                + pop_score * self.fallback_weights["popularity"]
+            )
+
+        # Diversity dampening
+        diversity = preferences.get("diversity", 0.0)
+        if diversity > 0.5 and total > 0.9:
+            total *= 1.0 - (diversity * 0.2)
+
+        return total
+
     def _calculate_audio_score(
         self,
         target_features: Dict[str, Any],
@@ -207,41 +369,62 @@ class RecommendationEngine:
     async def recommend(
         self, history_ids: List[str], preferences: Dict[str, float]
     ) -> Optional[Dict[str, Any]]:
-        """Main recommendation entry point using hybrid ReccoBeats + own scoring."""
+        """Main recommendation entry point using hybrid ReccoBeats + own scoring.
+
+        Aggregates metadata and audio features across all history tracks
+        (capped at last 10) to build a session profile, then scores
+        candidates against the full session context.
+        """
         if not history_ids:
             return None
 
-        # 1. Get metadata for the most recent track (seed) — cache first
-        last_track_id = history_ids[-1]
-        target_meta = self.cache.get_spotify_metadata(last_track_id)
-        if not target_meta:
-            target_meta = self.spotify.get_track_metadata(last_track_id)
-            if target_meta:
-                self.cache.set_spotify_metadata(last_track_id, target_meta)
+        import hashlib
 
-        if not target_meta:
+        # Cap history to last 10 tracks to bound API calls
+        history_ids = history_ids[-10:]
+
+        # 1. Fetch metadata + audio features for ALL history tracks
+        track_data: List[Dict[str, Any]] = []
+        any_features = False
+
+        for tid in history_ids:
+            meta = self.cache.get_spotify_metadata(tid)
+            if not meta:
+                meta = self.spotify.get_track_metadata(tid)
+                if meta:
+                    self.cache.set_spotify_metadata(tid, meta)
+
+            features = self.cache.get_audio_features(tid)
+            if not features:
+                features = await self.reccobeats.get_audio_features(tid)
+                if features:
+                    self.cache.set_audio_features(tid, features)
+
+            if features:
+                any_features = True
+
+            track_data.append({"metadata": meta or {}, "features": features})
+
+        # Need at least the last track's metadata to proceed
+        if not track_data[-1].get("metadata"):
             return None
 
-        # 2. Get audio features for seed track — cache first
-        target_features = self.cache.get_audio_features(last_track_id)
-        if not target_features:
-            target_features = await self.reccobeats.get_audio_features(last_track_id)
-            if target_features:
-                self.cache.set_audio_features(last_track_id, target_features)
+        # 2. Build session profile from all history tracks
+        session = self._build_session_profile(track_data)
 
         candidates = []
         recommendation_type = "metadata_only"
 
-        if target_features:
+        if any_features and session.get("raw_features"):
             # Compute target features with user preferences applied
-            feature_targets = self._build_target_features(target_features, preferences)
+            feature_targets = self._build_target_features(
+                session["raw_features"], preferences
+            )
 
             # Use up to last 5 tracks as seeds for ReccoBeats
             seeds = history_ids[-5:]
 
             # 3. Get candidates from ReccoBeats — cache first
-            import hashlib
-
             rec_cache_key = hashlib.md5(
                 f"{sorted(seeds)}:{sorted(feature_targets.items())}".encode()
             ).hexdigest()
@@ -310,7 +493,7 @@ class RecommendationEngine:
         if not candidates:
             return None
 
-        # Score all candidates
+        # 5. Score all candidates against the session profile
         best_candidate = None
         max_score = -1.0
 
@@ -318,8 +501,8 @@ class RecommendationEngine:
             cand_meta = cand.get("metadata", {})
             cand_features = cand.get("features")
 
-            score = self.calculate_score(
-                target_meta, target_features, cand_meta, cand_features, preferences
+            score = self._calculate_session_score(
+                session, cand_meta, cand_features, preferences
             )
 
             if score > max_score:
@@ -331,7 +514,7 @@ class RecommendationEngine:
 
         cand_meta = best_candidate.get("metadata", {})
         track_id = cand_meta.get("track_id")
-        
+
         # Fetch full rich metadata from Spotify (includes album_art_url)
         rich_metadata = self.cache.get_spotify_metadata(track_id)
         if not rich_metadata:
@@ -353,10 +536,11 @@ class RecommendationEngine:
             "confidence": round(max_score, 2),
             "reasoning": {
                 "recommendation_type": recommendation_type,
+                "session_tracks_used": len(track_data),
                 "primary_match": (
-                    "High similarity in audio features and mood"
+                    "High similarity to session audio profile"
                     if recommendation_type == "audio_features" and max_score > 0.7
-                    else "Best available match based on metadata similarity"
+                    else "Best available match based on session metadata"
                 ),
                 "feature_similarity": round(max_score, 2),
             },
