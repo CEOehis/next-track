@@ -1,10 +1,9 @@
-import os
 from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.core.engine import RecommendationEngine
@@ -12,7 +11,7 @@ from src.services.cache import CacheService
 from src.services.reccobeats import ReccoBeatsService
 from src.services.spotify import SpotifyService
 
-load_dotenv()
+_ = load_dotenv()
 
 app = FastAPI(
     title="NextTrack API",
@@ -23,9 +22,11 @@ app = FastAPI(
 # Mount static files
 app.mount("/static", StaticFiles(directory="src/static", html=True), name="static")
 
+
 @app.get("/", response_class=FileResponse)
 async def serve_frontend():
     return FileResponse("src/static/index.html")
+
 
 # Initialize services
 spotify_service = SpotifyService()
@@ -45,7 +46,7 @@ class Preferences(BaseModel):
 
 
 class RecommendRequest(BaseModel):
-    listening_history: List[str] = Field(
+    listening_history: list[str] = Field(
         ..., min_length=1, description="List of track IDs (Spotify IDs or URIs)"
     )
     preferences: Optional[Preferences] = Field(default_factory=Preferences)
@@ -53,9 +54,9 @@ class RecommendRequest(BaseModel):
 
 class RecommendResponse(BaseModel):
     track_id: str
-    metadata: Dict[str, Any]
+    metadata: dict[str, Any]
     confidence: float
-    reasoning: Dict[str, Any]
+    reasoning: dict[str, Any]
 
 
 @app.get("/health")

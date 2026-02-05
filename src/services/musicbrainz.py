@@ -12,7 +12,7 @@ class MusicBrainzService:
     ):
         musicbrainzngs.set_useragent(app_name, version, contact)
 
-    def get_artist_genres(self, artist_name: str) -> List[str]:
+    def get_artist_genres(self, artist_name: str) -> list[str]:
         """Search for an artist and return their associated genres/tags."""
         try:
             result = musicbrainzngs.search_artists(artist=artist_name, limit=5)
@@ -34,7 +34,7 @@ class MusicBrainzService:
 
     def enrich_track_metadata(
         self, artist_name: str, track_title: str
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Attempt to find additional metadata for a track."""
         try:
             result = musicbrainzngs.search_recordings(

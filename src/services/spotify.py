@@ -30,7 +30,7 @@ class SpotifyService:
             auth_manager=auth_manager, requests_timeout=10, retries=3
         )
 
-    def get_track_metadata(self, track_id: str) -> Optional[Dict[str, Any]]:
+    def get_track_metadata(self, track_id: str) -> Optional[dict[str, Any]]:
         """Fetch track metadata including ISRC for cross-platform mapping."""
         try:
             track_info = self.sp.track(track_id)
@@ -74,7 +74,7 @@ class SpotifyService:
             print(f"Error fetching track {track_id} from Spotify: {e}")
             return None
 
-    def get_artist_genres(self, artist_id: str) -> List[str]:
+    def get_artist_genres(self, artist_id: str) -> list[str]:
         """Get genres for an artist."""
         try:
             artist_info = self.sp.artist(artist_id)
@@ -83,7 +83,7 @@ class SpotifyService:
             print(f"Error fetching artist {artist_id} genres: {e}")
             return []
 
-    def search_tracks(self, query: str, limit: int = 10) -> Dict[str, Any]:
+    def search_tracks(self, query: str, limit: int = 10) -> dict[str, Any]:
         """Search Spotify for tracks matching the query."""
         try:
             results = self.sp.search(q=query, type='track', limit=limit)

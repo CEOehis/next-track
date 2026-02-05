@@ -37,7 +37,7 @@ class RecommendationEngine:
             "popularity": 0.10,
         }
 
-    def _extract_feature_vector(self, features: Dict[str, Any]) -> np.ndarray:
+    def _extract_feature_vector(self, features: dict[str, Any]) -> np.ndarray:
         """Convert audio features dict to a normalized numpy vector."""
         vector = [
             features.get("tempo", 120) / 250.0,
@@ -54,9 +54,9 @@ class RecommendationEngine:
 
     def _build_session_profile(
         self,
-        track_data: List[Dict[str, Any]],
+        track_data: list[dict[str, Any]],
         decay: float = 0.7,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Aggregate metadata and features across history tracks into a session profile.
 
         Args:
@@ -134,10 +134,10 @@ class RecommendationEngine:
 
     def _calculate_session_score(
         self,
-        session: Dict[str, Any],
-        candidate_meta: Dict[str, Any],
-        candidate_features: Optional[Dict[str, Any]],
-        preferences: Dict[str, float],
+        session: dict[str, Any],
+        candidate_meta: dict[str, Any],
+        candidate_features: Optional[dict[str, Any]],
+        preferences: dict[str, float],
     ) -> float:
         """Score a candidate against the aggregated session profile."""
         session_vec = session.get("features_vector")
@@ -216,9 +216,9 @@ class RecommendationEngine:
 
     def _calculate_audio_score(
         self,
-        target_features: Dict[str, Any],
-        candidate_features: Dict[str, Any],
-        preferences: Dict[str, float],
+        target_features: dict[str, Any],
+        candidate_features: dict[str, Any],
+        preferences: dict[str, float],
     ) -> float:
         """Calculate audio feature similarity with preference shifts."""
         target_vec = self._extract_feature_vector(target_features)
@@ -237,9 +237,9 @@ class RecommendationEngine:
 
     def _calculate_metadata_score(
         self,
-        target_meta: Dict[str, Any],
-        candidate_meta: Dict[str, Any],
-        preferences: Dict[str, float],
+        target_meta: dict[str, Any],
+        candidate_meta: dict[str, Any],
+        preferences: dict[str, float],
     ) -> float:
         """Calculate metadata-only similarity score (fallback)."""
         # Genre match
@@ -279,11 +279,11 @@ class RecommendationEngine:
 
     def calculate_score(
         self,
-        target_meta: Dict[str, Any],
-        target_features: Optional[Dict[str, Any]],
-        candidate_meta: Dict[str, Any],
-        candidate_features: Optional[Dict[str, Any]],
-        preferences: Dict[str, float],
+        target_meta: dict[str, Any],
+        target_features: Optional[dict[str, Any]],
+        candidate_meta: dict[str, Any],
+        candidate_features: Optional[dict[str, Any]],
+        preferences: dict[str, float],
     ) -> float:
         """Calculate weighted similarity score between target and candidate."""
 
@@ -336,8 +336,8 @@ class RecommendationEngine:
         return total_score
 
     def _build_target_features(
-        self, seed_features: Dict[str, Any], preferences: Dict[str, float]
-    ) -> Dict[str, float]:
+        self, seed_features: dict[str, Any], preferences: dict[str, float]
+    ) -> dict[str, float]:
         """Apply user preferences to seed features → ReccoBeats query params."""
         targets = {}
 
@@ -367,8 +367,8 @@ class RecommendationEngine:
         return targets
 
     async def recommend(
-        self, history_ids: List[str], preferences: Dict[str, float]
-    ) -> Optional[Dict[str, Any]]:
+        self, history_ids: list[str], preferences: dict[str, float]
+    ) -> Optional[dict[str, Any]]:
         """Main recommendation entry point using hybrid ReccoBeats + own scoring.
 
         Aggregates metadata and audio features across all history tracks
@@ -384,7 +384,7 @@ class RecommendationEngine:
         history_ids = history_ids[-10:]
 
         # 1. Fetch metadata + audio features for ALL history tracks
-        track_data: List[Dict[str, Any]] = []
+        track_data: list[dict[str, Any]] = []
         any_features = False
 
         for tid in history_ids:
@@ -546,7 +546,7 @@ class RecommendationEngine:
             },
         }
 
-    def _extract_spotify_id(self, track: Dict[str, Any]) -> Optional[str]:
+    def _extract_spotify_id(self, track: dict[str, Any]) -> Optional[str]:
         """Extract Spotify track ID from ReccoBeats track data."""
         href = track.get("href", "")
         if "open.spotify.com/track/" in href:

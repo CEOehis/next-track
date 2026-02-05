@@ -23,7 +23,7 @@ class TrackMetadata(BaseModel):
     artist: str
     album: str
     year: Optional[int] = None
-    genres: List[str] = Field(default_factory=list)
+    genres: list[str] = Field(default_factory=list)
     duration_ms: Optional[int] = None
     popularity: Optional[int] = None
 

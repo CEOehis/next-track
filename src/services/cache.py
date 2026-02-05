@@ -25,7 +25,7 @@ class CacheService:
 
     # --- Spotify Metadata Caching ---
 
-    def get_spotify_metadata(self, track_id: str) -> Optional[Dict[str, Any]]:
+    def get_spotify_metadata(self, track_id: str) -> Optional[dict[str, Any]]:
         """Retrieve Spotify track metadata from cache."""
         if not self.redis:
             return None
@@ -33,7 +33,7 @@ class CacheService:
         return json.loads(data) if data else None
 
     def set_spotify_metadata(
-        self, track_id: str, metadata: Dict[str, Any], ttl: int = 604800
+        self, track_id: str, metadata: dict[str, Any], ttl: int = 604800
     ):
         """Cache Spotify track metadata (7 days default)."""
         if not self.redis:
@@ -45,7 +45,7 @@ class CacheService:
 
     # --- ReccoBeats Audio Features ---
 
-    def get_audio_features(self, track_id: str) -> Optional[Dict[str, Any]]:
+    def get_audio_features(self, track_id: str) -> Optional[dict[str, Any]]:
         """Retrieve audio features from cache (keyed by Spotify ID)."""
         if not self.redis:
             return None
@@ -53,7 +53,7 @@ class CacheService:
         return json.loads(data) if data else None
 
     def set_audio_features(
-        self, track_id: str, features: Dict[str, Any], ttl: int = 2592000
+        self, track_id: str, features: dict[str, Any], ttl: int = 2592000
     ):
         """Cache audio features (30 days default)."""
         if not self.redis:
@@ -65,7 +65,7 @@ class CacheService:
 
     # --- ReccoBeats Recommendations ---
 
-    def get_recommendations(self, cache_key: str) -> Optional[List[Dict[str, Any]]]:
+    def get_recommendations(self, cache_key: str) -> Optional[list[dict[str, Any]]]:
         """Retrieve cached recommendations."""
         if not self.redis:
             return None
@@ -73,7 +73,7 @@ class CacheService:
         return json.loads(data) if data else None
 
     def set_recommendations(
-        self, cache_key: str, recs: List[Dict[str, Any]], ttl: int = 3600
+        self, cache_key: str, recs: list[dict[str, Any]], ttl: int = 3600
     ):
         """Cache recommendations (1 hour default)."""
         if not self.redis:

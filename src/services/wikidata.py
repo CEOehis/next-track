@@ -12,7 +12,7 @@ class WikidataService:
             "Accept": "application/sparql-results+json",
         }
 
-    async def get_artist_info(self, artist_name: str) -> Dict[str, Any]:
+    async def get_artist_info(self, artist_name: str) -> dict[str, Any]:
         """Fetch artist biographical info and genres from Wikidata."""
         query = f"""
         SELECT ?artist ?artistLabel ?genreLabel ?birthDate ?countryLabel WHERE {{
@@ -43,11 +43,11 @@ class WikidataService:
                     artist_info = {
                         "name": artist_name,
                         "genres": list(
-                            set(
+                            {
                                 r["genreLabel"]["value"]
                                 for r in results
                                 if "genreLabel" in r
-                            )
+                            }
                         ),
                         "country": (
                             results[0]["countryLabel"]["value"]
@@ -66,7 +66,7 @@ class WikidataService:
             print(f"Error querying Wikidata for {artist_name}: {e}")
             return {}
 
-    async def get_genre_relationships(self, genre_name: str) -> List[str]:
+    async def get_genre_relationships(self, genre_name: str) -> list[str]:
         """Find related or sub-genres."""
         query = f"""
         SELECT ?relatedLabel WHERE {{

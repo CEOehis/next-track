@@ -25,7 +25,7 @@ class ReccoBeatsService:
         )
         self.client = httpx.AsyncClient(base_url=self.base_url, timeout=10.0)
 
-    async def get_audio_features(self, spotify_id: str) -> Optional[Dict[str, Any]]:
+    async def get_audio_features(self, spotify_id: str) -> Optional[dict[str, Any]]:
         """Get audio features for a track by Spotify ID (via bulk endpoint)."""
         try:
             response = await self.client.get(
@@ -40,8 +40,8 @@ class ReccoBeatsService:
             return None
 
     async def get_bulk_audio_features(
-        self, spotify_ids: List[str]
-    ) -> Dict[str, Dict[str, Any]]:
+        self, spotify_ids: list[str]
+    ) -> dict[str, dict[str, Any]]:
         """Get audio features for multiple tracks by Spotify IDs.
 
         Returns a dict mapping Spotify ID → features dict.
@@ -66,8 +66,8 @@ class ReccoBeatsService:
             return {}
 
     async def get_recommendations(
-        self, seeds: List[str], size: int = 20, **feature_targets: float
-    ) -> List[Dict[str, Any]]:
+        self, seeds: list[str], size: int = 20, **feature_targets: float
+    ) -> list[dict[str, Any]]:
         """Get track recommendations with optional audio feature targets.
 
         Args:
