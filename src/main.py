@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -37,26 +37,30 @@ engine = RecommendationEngine(spotify_service, reccobeats_service, cache_service
 
 # Schemas
 class Preferences(BaseModel):
-    diversity: float = Field(0.5, ge=0.0, le=1.0)
-    energy_shift: float = Field(0.0, ge=-1.0, le=1.0)
-    valence_shift: float = Field(0.0, ge=-1.0, le=1.0)
-    genre_strictness: float = Field(0.5, ge=0.0, le=1.0)
-    recency_bias: float = Field(0.0, ge=-1.0, le=1.0)
-    tempo_match: float = Field(0.5, ge=0.0, le=1.0)
+    diversity: float = Field(
+        default=0.8,
+        ge=0.0,
+        le=1.0,
+    )
+    energy_shift: float = Field(default=0.0, ge=-1.0, le=1.0)
+    valence_shift: float = Field(default=0.0, ge=-1.0, le=1.0)
+    genre_strictness: float = Field(default=0.5, ge=0.0, le=1.0)
+    recency_bias: float = Field(default=0.0, ge=-1.0, le=1.0)
+    tempo_match: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
 class RecommendRequest(BaseModel):
     listening_history: list[str] = Field(
         ..., min_length=1, description="List of track IDs (Spotify IDs or URIs)"
     )
-    preferences: Optional[Preferences] = Field(default_factory=Preferences)
+    preferences: Preferences | None = Field(default_factory=Preferences)
 
 
 class RecommendResponse(BaseModel):
     track_id: str
-    metadata: dict[str, Any]
+    metadata: dict[str, Any]  # pyright: ignore[reportExplicitAny]
     confidence: float
-    reasoning: dict[str, Any]
+    reasoning: dict[str, Any]  # pyright: ignore[reportExplicitAny]
 
 
 @app.get("/health")
