@@ -1,8 +1,11 @@
-from typing import Any, Dict, List, Optional
+import hashlib
+from typing import Any
 
 import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 
+from src.models.preferences import Preferences
+from src.models.track import AudioFeatures, Track, TrackMetadata
 from src.services.cache import CacheService
 from src.services.reccobeats import ReccoBeatsService
 from src.services.spotify import SpotifyService
@@ -17,12 +20,12 @@ class RecommendationEngine:
         reccobeats_service: ReccoBeatsService,
         cache_service: CacheService,
     ):
-        self.spotify = spotify_service
-        self.reccobeats = reccobeats_service
-        self.cache = cache_service
+        self.spotify: SpotifyService = spotify_service
+        self.reccobeats: ReccoBeatsService = reccobeats_service
+        self.cache: CacheService = cache_service
 
-        # Internal weights 
-        self.weights = {
+        # Internal weights
+        self.weights: dict[str, float] = {
             "audio_features": 0.50,
             "genre": 0.30,
             "artist": 0.15,
@@ -30,31 +33,32 @@ class RecommendationEngine:
         }
 
         # Weights for metadata-only fallback
-        self.fallback_weights = {
+        self.fallback_weights: dict[str, float] = {
             "genre": 0.50,
             "artist": 0.30,
             "year": 0.10,
             "popularity": 0.10,
         }
 
-    def _extract_feature_vector(self, features: dict[str, Any]) -> np.ndarray:
+    def _extract_feature_vector(self, features: AudioFeatures) -> np.ndarray:
         """Convert audio features dict to a normalized numpy vector."""
         vector = [
-            features.get("tempo", 120) / 250.0,
-            features.get("energy", 0.5),
-            features.get("valence", 0.5),
-            features.get("danceability", 0.5),
-            features.get("acousticness", 0.5),
-            features.get("instrumentalness", 0.0),
-            features.get("liveness", 0.2),
-            features.get("speechiness", 0.1),
-            (features.get("loudness", -10) + 60.0) / 60.0,
+            features.tempo / 250.0,
+            features.energy,
+            features.valence,
+            features.danceability,
+            features.acousticness,
+            features.instrumentalness,
+            features.liveness,
+            features.speechiness,
+            (features.loudness + 60.0) / 60.0,
         ]
+
         return np.array(vector).reshape(1, -1)
 
     def _build_session_profile(
         self,
-        track_data: list[dict[str, Any]],
+        track_data: list[Track],
         decay: float = 0.7,
     ) -> dict[str, Any]:
         """Aggregate metadata and features across history tracks into a session profile.
@@ -78,8 +82,8 @@ class RecommendationEngine:
         feature_vecs = []
         feature_weights = []
         for i, td in enumerate(track_data):
-            if td.get("features"):
-                feature_vecs.append(self._extract_feature_vector(td["features"]))
+            if td.features:
+                feature_vecs.append(self._extract_feature_vector(td.features))
                 feature_weights.append(weights[i])
 
         avg_vector = None
@@ -91,17 +95,29 @@ class RecommendationEngine:
             avg_vector = (stacked * fw[:, np.newaxis]).sum(axis=0).reshape(1, -1)
 
             # Reconstruct a dict form for _build_target_features
-            keys = ["tempo", "energy", "valence", "danceability", "acousticness",
-                    "instrumentalness", "liveness", "speechiness", "loudness"]
-            avg_flat = avg_vector.flatten()
-            raw_features = {}
-            for j, k in enumerate(keys):
-                if k == "tempo":
-                    raw_features[k] = avg_flat[j] * 250.0  # undo normalization
-                elif k == "loudness":
-                    raw_features[k] = avg_flat[j] * 60.0 - 60.0
-                else:
-                    raw_features[k] = float(avg_flat[j])
+            (
+                tempo,
+                energy,
+                valence,
+                danceability,
+                acousticness,
+                instrumentalness,
+                liveness,
+                speechiness,
+                loudness,
+            ) = avg_vector.flatten()
+
+            raw_features = AudioFeatures(
+                tempo=float(tempo) * 250.0,
+                energy=float(energy),
+                valence=float(valence),
+                danceability=float(danceability),
+                acousticness=float(acousticness),
+                instrumentalness=float(instrumentalness),
+                liveness=float(liveness),
+                speechiness=float(speechiness),
+                loudness=float(loudness) * 60.0 - 60.0,
+            )
 
         # Union genres, collect artists, weighted year/popularity
         all_genres: set = set()
@@ -112,15 +128,17 @@ class RecommendationEngine:
         pop_weight_sum = 0.0
 
         for i, td in enumerate(track_data):
-            meta = td.get("metadata", {})
-            all_genres.update(meta.get("genres", []))
-            if meta.get("artist"):
-                all_artists.add(meta["artist"])
-            if meta.get("year"):
-                year_sum += meta["year"] * weights[i]
+            meta = td.metadata
+            if not meta:
+                continue
+            all_genres.update(meta.genres)
+            if meta.artist:
+                all_artists.add(meta.artist)
+            if meta.year:
+                year_sum += meta.year * weights[i]
                 year_weight_sum += weights[i]
-            if meta.get("popularity") is not None:
-                pop_sum += meta["popularity"] * weights[i]
+            if meta.popularity is not None:
+                pop_sum += meta.popularity * weights[i]
                 pop_weight_sum += weights[i]
 
         return {
@@ -129,15 +147,17 @@ class RecommendationEngine:
             "genres": all_genres,
             "artists": all_artists,
             "avg_year": (year_sum / year_weight_sum) if year_weight_sum > 0 else None,
-            "avg_popularity": (pop_sum / pop_weight_sum) if pop_weight_sum > 0 else None,
+            "avg_popularity": (
+                (pop_sum / pop_weight_sum) if pop_weight_sum > 0 else None
+            ),
         }
 
     def _calculate_session_score(
         self,
         session: dict[str, Any],
         candidate_meta: dict[str, Any],
-        candidate_features: Optional[dict[str, Any]],
-        preferences: dict[str, float],
+        candidate_features: AudioFeatures,
+        preferences: Preferences,
     ) -> float:
         """Score a candidate against the aggregated session profile."""
         session_vec = session.get("features_vector")
@@ -145,12 +165,8 @@ class RecommendationEngine:
         if session_vec is not None and candidate_features:
             # Apply preference shifts to session vector
             shifted = session_vec.copy()
-            shifted[0, 1] = np.clip(
-                shifted[0, 1] + preferences.get("energy_shift", 0.0), 0.0, 1.0
-            )
-            shifted[0, 2] = np.clip(
-                shifted[0, 2] + preferences.get("valence_shift", 0.0), 0.0, 1.0
-            )
+            shifted[0, 1] = np.clip(shifted[0, 1] + preferences.energy_shift, 0.0, 1.0)
+            shifted[0, 2] = np.clip(shifted[0, 2] + preferences.valence_shift, 0.0, 1.0)
             cand_vec = self._extract_feature_vector(candidate_features)
             audio_sim = float(cosine_similarity(shifted, cand_vec)[0][0])
 
@@ -159,7 +175,9 @@ class RecommendationEngine:
             genre_match = 0.0
             if session["genres"] and cand_genres:
                 common = session["genres"].intersection(cand_genres)
-                genre_match = len(common) / max(len(session["genres"]), len(cand_genres))
+                genre_match = len(common) / max(
+                    len(session["genres"]), len(cand_genres)
+                )
 
             # Artist match against session's artist set
             artist_match = (
@@ -184,7 +202,9 @@ class RecommendationEngine:
             genre_match = 0.0
             if session["genres"] and cand_genres:
                 common = session["genres"].intersection(cand_genres)
-                genre_match = len(common) / max(len(session["genres"]), len(cand_genres))
+                genre_match = len(common) / max(
+                    len(session["genres"]), len(cand_genres)
+                )
 
             artist_match = (
                 1.0 if candidate_meta.get("artist") in session["artists"] else 0.0
@@ -196,7 +216,10 @@ class RecommendationEngine:
                 year_score = max(0, 1.0 - (diff / 50.0))
 
             pop_score = 0.5
-            if session["avg_popularity"] is not None and candidate_meta.get("popularity") is not None:
+            if (
+                session["avg_popularity"] is not None
+                and candidate_meta.get("popularity") is not None
+            ):
                 pop_diff = abs(session["avg_popularity"] - candidate_meta["popularity"])
                 pop_score = max(0, 1.0 - (pop_diff / 100.0))
 
@@ -208,7 +231,7 @@ class RecommendationEngine:
             )
 
         # Diversity dampening
-        diversity = preferences.get("diversity", 0.0)
+        diversity = preferences.diversity
         if diversity > 0.5 and total > 0.9:
             total *= 1.0 - (diversity * 0.2)
 
@@ -216,8 +239,8 @@ class RecommendationEngine:
 
     def _calculate_audio_score(
         self,
-        target_features: dict[str, Any],
-        candidate_features: dict[str, Any],
+        target_features: AudioFeatures,
+        candidate_features: AudioFeatures,
         preferences: dict[str, float],
     ) -> float:
         """Calculate audio feature similarity with preference shifts."""
@@ -236,38 +259,30 @@ class RecommendationEngine:
         return float(cosine_similarity(shifted_target, candidate_vec)[0][0])
 
     def _calculate_metadata_score(
-        self,
-        target_meta: dict[str, Any],
-        candidate_meta: dict[str, Any],
-        preferences: dict[str, float],
+        self, target_meta: TrackMetadata, candidate_meta: TrackMetadata
     ) -> float:
         """Calculate metadata-only similarity score (fallback)."""
         # Genre match
-        target_genres = set(target_meta.get("genres", []))
-        candidate_genres = set(candidate_meta.get("genres", []))
+        target_genres = set(target_meta.genres)
+        candidate_genres = set(candidate_meta.genres)
         genre_match = 0.0
         if target_genres and candidate_genres:
             common = target_genres.intersection(candidate_genres)
             genre_match = len(common) / max(len(target_genres), len(candidate_genres))
 
         # Artist match
-        artist_match = (
-            1.0 if target_meta.get("artist") == candidate_meta.get("artist") else 0.0
-        )
+        artist_match = 1.0 if target_meta.artist == candidate_meta.artist else 0.0
 
         # Year proximity
         year_score = 0.5
-        if target_meta.get("year") and candidate_meta.get("year"):
-            diff = abs(target_meta["year"] - candidate_meta["year"])
+        if target_meta.year and candidate_meta.year:
+            diff = abs(target_meta.year - candidate_meta.year)
             year_score = max(0, 1.0 - (diff / 50.0))
 
         # Popularity similarity
         pop_score = 0.5
-        if (
-            target_meta.get("popularity") is not None
-            and candidate_meta.get("popularity") is not None
-        ):
-            pop_diff = abs(target_meta["popularity"] - candidate_meta["popularity"])
+        if target_meta.popularity is not None and candidate_meta.popularity is not None:
+            pop_diff = abs(target_meta.popularity - candidate_meta.popularity)
             pop_score = max(0, 1.0 - (pop_diff / 100.0))
 
         return (
@@ -279,10 +294,10 @@ class RecommendationEngine:
 
     def calculate_score(
         self,
-        target_meta: dict[str, Any],
-        target_features: Optional[dict[str, Any]],
-        candidate_meta: dict[str, Any],
-        candidate_features: Optional[dict[str, Any]],
+        target_meta: TrackMetadata,
+        target_features: AudioFeatures | None,
+        candidate_meta: TrackMetadata,
+        candidate_features: AudioFeatures | None,
         preferences: dict[str, float],
     ) -> float:
         """Calculate weighted similarity score between target and candidate."""
@@ -294,8 +309,8 @@ class RecommendationEngine:
             )
 
             # Genre match
-            target_genres = set(target_meta.get("genres", []))
-            candidate_genres = set(candidate_meta.get("genres", []))
+            target_genres = set(target_meta.genres)
+            candidate_genres = set(candidate_meta.genres)
             genre_match = 0.0
             if target_genres and candidate_genres:
                 common = target_genres.intersection(candidate_genres)
@@ -304,16 +319,12 @@ class RecommendationEngine:
                 )
 
             # Artist match
-            artist_match = (
-                1.0
-                if target_meta.get("artist") == candidate_meta.get("artist")
-                else 0.0
-            )
+            artist_match = 1.0 if target_meta.artist == candidate_meta.artist else 0.0
 
             # Year proximity
             year_score = 0.5
-            if target_meta.get("year") and candidate_meta.get("year"):
-                diff = abs(target_meta["year"] - candidate_meta["year"])
+            if target_meta.year and candidate_meta.year:
+                diff = abs(target_meta.year - candidate_meta.year)
                 year_score = max(0, 1.0 - (diff / 50.0))
 
             total_score = (
@@ -325,7 +336,8 @@ class RecommendationEngine:
         else:
             # Fallback to metadata-only scoring
             total_score = self._calculate_metadata_score(
-                target_meta, candidate_meta, preferences
+                target_meta,
+                candidate_meta,
             )
 
         # Apply diversity preference
@@ -336,39 +348,37 @@ class RecommendationEngine:
         return total_score
 
     def _build_target_features(
-        self, seed_features: dict[str, Any], preferences: dict[str, float]
+        self, seed_features: AudioFeatures, preferences: Preferences
     ) -> dict[str, float]:
         """Apply user preferences to seed features → ReccoBeats query params."""
         targets = {}
 
         # Energy shift
-        energy_shift = preferences.get("energy_shift", 0.0)
+        energy_shift = preferences.energy_shift
         if energy_shift != 0.0:
-            targets["energy"] = max(
-                0.0, min(1.0, seed_features.get("energy", 0.5) + energy_shift)
-            )
+            targets["energy"] = max(0.0, min(1.0, seed_features.energy + energy_shift))
 
         # Valence shift
-        valence_shift = preferences.get("valence_shift", 0.0)
+        valence_shift = preferences.valence_shift
         if valence_shift != 0.0:
             targets["valence"] = max(
-                0.0, min(1.0, seed_features.get("valence", 0.5) + valence_shift)
+                0.0, min(1.0, seed_features.valence + valence_shift)
             )
 
         # Tempo match — pass seed tempo if user wants strong tempo matching
-        tempo_match = preferences.get("tempo_match", 0.5)
-        if tempo_match > 0.7 and seed_features.get("tempo"):
-            targets["tempo"] = seed_features["tempo"]
+        tempo_match = preferences.tempo_match
+        if tempo_match > 0.7 and seed_features.tempo:
+            targets["tempo"] = seed_features.tempo
 
         # Diversity → featureWeight (less diverse = stricter features)
-        diversity = preferences.get("diversity", 0.5)
+        diversity = preferences.diversity
         targets["featureWeight"] = max(1.0, min(5.0, 1.0 + (1.0 - diversity) * 4.0))
 
         return targets
 
     async def recommend(
-        self, history_ids: list[str], preferences: dict[str, float]
-    ) -> Optional[dict[str, Any]]:
+        self, history_ids: list[str], preferences: Preferences
+    ) -> dict[str, Any] | None:
         """Main recommendation entry point using hybrid ReccoBeats + own scoring.
 
         Aggregates metadata and audio features across all history tracks
@@ -378,13 +388,11 @@ class RecommendationEngine:
         if not history_ids:
             return None
 
-        import hashlib
-
         # Cap history to last 10 tracks to bound API calls
         history_ids = history_ids[-10:]
 
         # 1. Fetch metadata + audio features for ALL history tracks
-        track_data: list[dict[str, Any]] = []
+        track_data: list[Track] = []
         any_features = False
 
         for tid in history_ids:
@@ -403,10 +411,10 @@ class RecommendationEngine:
             if features:
                 any_features = True
 
-            track_data.append({"metadata": meta or {}, "features": features})
+            track_data.append(Track(metadata=meta, features=features))
 
         # Need at least the last track's metadata to proceed
-        if not track_data[-1].get("metadata"):
+        if not track_data[-1].metadata:
             return None
 
         # 2. Build session profile from all history tracks
@@ -523,12 +531,16 @@ class RecommendationEngine:
                 self.cache.set_spotify_metadata(track_id, rich_metadata)
 
         # Fallback to basic metadata if Spotify fetch fails
-        final_meta = rich_metadata if rich_metadata else {
-            "title": cand_meta.get("title"),
-            "artist": cand_meta.get("artist"),
-            "album": cand_meta.get("album"),
-            "year": cand_meta.get("year"),
-        }
+        final_meta = (
+            rich_metadata
+            if rich_metadata
+            else {
+                "title": cand_meta.get("title"),
+                "artist": cand_meta.get("artist"),
+                "album": cand_meta.get("album"),
+                "year": cand_meta.get("year"),
+            }
+        )
 
         return {
             "track_id": track_id,
@@ -546,7 +558,7 @@ class RecommendationEngine:
             },
         }
 
-    def _extract_spotify_id(self, track: dict[str, Any]) -> Optional[str]:
+    def _extract_spotify_id(self, track: dict[str, Any]) -> str | None:
         """Extract Spotify track ID from ReccoBeats track data."""
         href = track.get("href", "")
         if "open.spotify.com/track/" in href:

@@ -27,8 +27,16 @@ dev = [
     "isort>=5.13.2",
     "mypy>=1.8.0",
     "pyupgrade>=3.21.2",
+    "pyright>=1.1.408",
 ]
 
 [tool.uv]
 managed = true
 package = false
+
+[tool.pyright]
+pythonVersion = "3.13"
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"
+reportMissingTypeStubs = "none"

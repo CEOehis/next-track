@@ -1,11 +1,13 @@
 import json
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, cast
 
 import redis
 from dotenv import load_dotenv
 
-load_dotenv()
+from src.models.track import AudioFeatures, TrackMetadata
+
+_ = load_dotenv()
 
 
 class CacheService:
@@ -25,52 +27,63 @@ class CacheService:
 
     # --- Spotify Metadata Caching ---
 
-    def get_spotify_metadata(self, track_id: str) -> Optional[dict[str, Any]]:
+    def get_spotify_metadata(self, track_id: str) -> TrackMetadata | None:
         """Retrieve Spotify track metadata from cache."""
         if not self.redis:
             return None
-        data = self.redis.get(f"spotify:meta:{track_id}")
-        return json.loads(data) if data else None
+        raw = self.redis.get(f"spotify:meta:{track_id}")
+        data = cast(bytes | None, raw)
+        if not data:
+            return None
+        return TrackMetadata.model_validate_json(data)
 
     def set_spotify_metadata(
-        self, track_id: str, metadata: dict[str, Any], ttl: int = 604800
+        self, track_id: str, metadata: TrackMetadata, ttl: int = 604800
     ):
         """Cache Spotify track metadata (7 days default)."""
         if not self.redis:
             return
         try:
-            self.redis.setex(f"spotify:meta:{track_id}", ttl, json.dumps(metadata))
+            _ = self.redis.setex(
+                f"spotify:meta:{track_id}", ttl, metadata.model_dump_json()
+            )
         except Exception as e:
             print(f"Error caching Spotify metadata for {track_id}: {e}")
 
     # --- ReccoBeats Audio Features ---
 
-    def get_audio_features(self, track_id: str) -> Optional[dict[str, Any]]:
+    def get_audio_features(self, track_id: str) -> AudioFeatures | None:
         """Retrieve audio features from cache (keyed by Spotify ID)."""
         if not self.redis:
             return None
-        data = self.redis.get(f"rb:features:{track_id}")
-        return json.loads(data) if data else None
+        raw = self.redis.get(f"rb:features:{track_id}")
+        data = cast(bytes | None, raw)
+        return AudioFeatures.model_validate_json(data) if data else None
 
     def set_audio_features(
-        self, track_id: str, features: dict[str, Any], ttl: int = 2592000
+        self, track_id: str, features: AudioFeatures, ttl: int = 2592000
     ):
         """Cache audio features (30 days default)."""
         if not self.redis:
             return
         try:
-            self.redis.setex(f"rb:features:{track_id}", ttl, json.dumps(features))
+            _ = self.redis.setex(
+                f"rb:features:{track_id}", ttl, features.model_dump_json()
+            )
         except Exception as e:
             print(f"Error caching audio features for {track_id}: {e}")
 
     # --- ReccoBeats Recommendations ---
 
-    def get_recommendations(self, cache_key: str) -> Optional[list[dict[str, Any]]]:
+    def get_recommendations(self, cache_key: str) -> list[dict[str, Any]] | None:
         """Retrieve cached recommendations."""
         if not self.redis:
             return None
-        data = self.redis.get(f"rb:recs:{cache_key}")
-        return json.loads(data) if data else None
+        raw = self.redis.get(f"rb:recs:{cache_key}")
+        data = cast(bytes | None, raw)
+        if not data:
+            return None
+        return json.loads(data)
 
     def set_recommendations(
         self, cache_key: str, recs: list[dict[str, Any]], ttl: int = 3600

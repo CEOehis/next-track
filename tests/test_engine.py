@@ -3,6 +3,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.core.engine import RecommendationEngine
+from src.models.preferences import Preferences
+from src.models.track import AudioFeatures, Track, TrackMetadata
 
 
 @pytest.fixture
@@ -19,32 +21,34 @@ def mock_services():
 
 @pytest.fixture
 def sample_metadata():
-    return {
-        "track_id": "track1",
-        "title": "Song 1",
-        "artist": "Artist A",
-        "artist_id": "artist-1",
-        "album": "Album X",
-        "year": 2020,
-        "genres": ["rock"],
-        "popularity": 75,
-        "isrc": "USRC12345678",
-    }
+    return TrackMetadata(
+        track_id="track1",
+        title="Song 1",
+        artist="Artist A",
+        artist_id="artist-1",
+        album="Album X",
+        year=2020,
+        genres=["rock"],
+        popularity=75,
+        isrc="USRC12345678",
+    )
 
 
 @pytest.fixture
 def sample_features():
-    return {
-        "tempo": 120.0,
-        "energy": 0.8,
-        "valence": 0.5,
-        "danceability": 0.6,
-        "acousticness": 0.1,
-        "instrumentalness": 0.0,
-        "liveness": 0.2,
-        "speechiness": 0.05,
-        "loudness": -5.0,
-    }
+    return AudioFeatures(
+        tempo=120.0,
+        key=4,
+        mode=5,
+        energy=0.8,
+        valence=0.5,
+        danceability=0.6,
+        acousticness=0.1,
+        instrumentalness=0.0,
+        liveness=0.2,
+        speechiness=0.05,
+        loudness=-5.0,
+    )
 
 
 def test_calculate_score_with_audio_features(
@@ -77,8 +81,7 @@ def test_calculate_score_with_energy_shift(
     engine = RecommendationEngine(spotify, reccobeats, cache)
 
     # Low energy candidate
-    low_energy_features = sample_features.copy()
-    low_energy_features["energy"] = 0.2
+    low_energy_features = sample_features.model_copy(update={"energy": 0.2})
 
     # Without shift
     score1 = engine.calculate_score(
@@ -104,7 +107,8 @@ def test_build_target_features(mock_services, sample_features):
     engine = RecommendationEngine(spotify, reccobeats, cache)
 
     targets = engine._build_target_features(
-        sample_features, {"energy_shift": 0.2, "valence_shift": -0.3, "diversity": 0.3}
+        sample_features,
+        Preferences(energy_shift=0.2, valence_shift=-0.3, diversity=0.3),
     )
 
     assert targets["energy"] == pytest.approx(1.0)  # 0.8 + 0.2 = 1.0
@@ -145,7 +149,7 @@ async def test_recommend_with_audio_features(
         return_value={"rec_track_1": sample_features}
     )
 
-    result = await engine.recommend(["track1"], {})
+    result = await engine.recommend(["track1"], Preferences())
 
     assert result is not None
     assert "track_id" in result
@@ -161,7 +165,7 @@ async def test_recommend_no_candidates(mock_services, sample_metadata):
     spotify.get_track_metadata.return_value = sample_metadata
     reccobeats.get_audio_features = AsyncMock(return_value=None)
 
-    result = await engine.recommend(["track1"], {})
+    result = await engine.recommend(["track1"], Preferences())
 
     assert result is None
 
@@ -172,24 +176,32 @@ def test_build_session_profile(mock_services, sample_features):
     engine = RecommendationEngine(spotify, reccobeats, cache)
 
     track_data = [
-        {
-            "metadata": {
-                "artist": "Artist A",
-                "genres": ["rock", "indie"],
-                "year": 2018,
-                "popularity": 60,
-            },
-            "features": sample_features,
-        },
-        {
-            "metadata": {
-                "artist": "Artist B",
-                "genres": ["pop", "indie"],
-                "year": 2022,
-                "popularity": 80,
-            },
-            "features": {**sample_features, "energy": 0.4, "valence": 0.9},
-        },
+        Track(
+            metadata=TrackMetadata(
+                track_id="track1",
+                title="Song 1",
+                artist="Artist A",
+                artist_id="artist-1",
+                album="Album X",
+                year=2018,
+                genres=["rock", "indie"],
+                popularity=60,
+            ),
+            features=sample_features,
+        ),
+        Track(
+            metadata=TrackMetadata(
+                track_id="track2",
+                title="Song 2",
+                artist="Artist B",
+                artist_id="artist-2",
+                album="Album Y",
+                year=2022,
+                genres=["pop", "indie"],
+                popularity=80,
+            ),
+            features=sample_features.model_copy(update={"energy": 0.4, "valence": 0.9}),
+        ),
     ]
 
     profile = engine._build_session_profile(track_data)
@@ -200,11 +212,13 @@ def test_build_session_profile(mock_services, sample_features):
     assert profile["artists"] == {"Artist A", "Artist B"}
     # Features vector exists
     assert profile["features_vector"] is not None
+
     # raw_features reconstructed
-    assert "energy" in profile["raw_features"]
     # More recent track (index 1) should have higher weight,
     # so avg energy should be closer to 0.4 than 0.8
-    assert profile["raw_features"]["energy"] < 0.65
+    assert profile["raw_features"].energy is not None
+    assert profile["raw_features"].energy < 0.65
+
     # Year should be weighted toward 2022
     assert profile["avg_year"] > 2019
 
@@ -217,8 +231,8 @@ async def test_recommend_multi_track_history(
     spotify, reccobeats, cache = mock_services
     engine = RecommendationEngine(spotify, reccobeats, cache)
 
-    meta_a = {**sample_metadata, "track_id": "t1", "genres": ["rock"]}
-    meta_b = {**sample_metadata, "track_id": "t2", "genres": ["pop"]}
+    meta_a = sample_metadata.model_copy(update={"track_id": "t1", "genres": ["rock"]})
+    meta_b = sample_metadata.model_copy(update={"track_id": "t2", "genres": ["pop"]})
 
     # Return different metadata for each track
     spotify.get_track_metadata.side_effect = lambda tid: (
@@ -241,7 +255,7 @@ async def test_recommend_multi_track_history(
         return_value={"rec_track_2": sample_features}
     )
 
-    result = await engine.recommend(["t1", "t2"], {})
+    result = await engine.recommend(["t1", "t2"], Preferences())
 
     assert result is not None
     assert result["reasoning"]["session_tracks_used"] == 2

@@ -1,10 +1,12 @@
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import httpx
 from dotenv import load_dotenv
 
-load_dotenv()
+from src.models.track import AudioFeatures
+
+_ = load_dotenv()
 
 
 class ReccoBeatsService:
@@ -25,7 +27,7 @@ class ReccoBeatsService:
         )
         self.client = httpx.AsyncClient(base_url=self.base_url, timeout=10.0)
 
-    async def get_audio_features(self, spotify_id: str) -> Optional[dict[str, Any]]:
+    async def get_audio_features(self, spotify_id: str) -> AudioFeatures | None:
         """Get audio features for a track by Spotify ID (via bulk endpoint)."""
         try:
             response = await self.client.get(
@@ -34,20 +36,20 @@ class ReccoBeatsService:
             response.raise_for_status()
             data = response.json()
             items = data.get("content", [])
-            return items[0] if items else None
+            return AudioFeatures.model_validate(items[0]) if items else None
         except Exception as e:
             print(f"ReccoBeats: error fetching audio features for {spotify_id}: {e}")
             return None
 
     async def get_bulk_audio_features(
         self, spotify_ids: list[str]
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, AudioFeatures]:
         """Get audio features for multiple tracks by Spotify IDs.
 
         Returns a dict mapping Spotify ID → features dict.
         """
         try:
-            params = [("ids", sid) for sid in spotify_ids]
+            params = httpx.QueryParams([("ids", sid) for sid in spotify_ids])
             response = await self.client.get("/audio-features", params=params)
             response.raise_for_status()
             data = response.json()
@@ -59,7 +61,7 @@ class ReccoBeatsService:
                 href = item.get("href", "")
                 if "open.spotify.com/track/" in href:
                     sid = href.split("open.spotify.com/track/")[-1].split("?")[0]
-                    result[sid] = item
+                    result[sid] = AudioFeatures.model_validate(item)
             return result
         except Exception as e:
             print(f"ReccoBeats: error fetching bulk audio features: {e}")

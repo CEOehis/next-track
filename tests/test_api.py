@@ -1,30 +1,34 @@
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from src.main import app
+from src.models.recommendation import RecommendResponse
+from src.models.track import TrackMetadata
 
 client = TestClient(app)
 
 
 @pytest.fixture
 def mock_recommendation():
-    return {
-        "track_id": "rec_track_1",
-        "metadata": {
-            "title": "Recommended Song",
-            "artist": "New Artist",
-            "album": "Fresh Album",
-            "year": 2024,
-        },
-        "confidence": 0.85,
-        "reasoning": {
+    return RecommendResponse(
+        track_id="rec_track_1",
+        metadata=TrackMetadata(
+            track_id="rec_track_1",
+            title="Recommended Song",
+            artist="New Artist",
+            artist_id="artist_123",
+            album="Fresh Album",
+            year=2024,
+        ),
+        confidence=0.85,
+        reasoning={
             "recommendation_type": "audio_features",
             "primary_match": "High energy match",
             "feature_similarity": 0.85,
         },
-    }
+    )
 
 
 def test_health_check():
@@ -72,21 +76,23 @@ def test_recommend_endpoint_not_found(mock_recommend):
 @patch("src.main.engine.recommend")
 def test_recommend_metadata_fallback(mock_recommend):
     """Test that metadata-only recommendations are properly indicated."""
-    mock_recommend.return_value = {
-        "track_id": "fallback_track",
-        "metadata": {
-            "title": "Fallback Song",
-            "artist": "Some Artist",
-            "album": "Some Album",
-            "year": 2023,
-        },
-        "confidence": 0.65,
-        "reasoning": {
+    mock_recommend.return_value = RecommendResponse(
+        track_id="fallback_track",
+        metadata=TrackMetadata(
+            track_id="fallback_track_1",
+            artist_id="artist_987",
+            title="Fallback Song",
+            artist="Some Artist",
+            album="Some Album",
+            year=2023,
+        ),
+        confidence=0.65,
+        reasoning={
             "recommendation_type": "metadata_only",
             "primary_match": "Best available match based on metadata similarity",
             "feature_similarity": 0.65,
         },
-    }
+    )
 
     payload = {"listening_history": ["track_id"]}
     response = client.post("/recommend", json=payload)

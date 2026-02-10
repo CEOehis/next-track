@@ -1,12 +1,10 @@
-from typing import Any
-
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
 
 from src.core.engine import RecommendationEngine
+from src.models.recommendation import RecommendRequest, RecommendResponse
 from src.services.cache import CacheService
 from src.services.reccobeats import ReccoBeatsService
 from src.services.spotify import SpotifyService
@@ -33,34 +31,6 @@ spotify_service = SpotifyService()
 reccobeats_service = ReccoBeatsService()
 cache_service = CacheService()
 engine = RecommendationEngine(spotify_service, reccobeats_service, cache_service)
-
-
-# Schemas
-class Preferences(BaseModel):
-    diversity: float = Field(
-        default=0.8,
-        ge=0.0,
-        le=1.0,
-    )
-    energy_shift: float = Field(default=0.0, ge=-1.0, le=1.0)
-    valence_shift: float = Field(default=0.0, ge=-1.0, le=1.0)
-    genre_strictness: float = Field(default=0.5, ge=0.0, le=1.0)
-    recency_bias: float = Field(default=0.0, ge=-1.0, le=1.0)
-    tempo_match: float = Field(default=0.5, ge=0.0, le=1.0)
-
-
-class RecommendRequest(BaseModel):
-    listening_history: list[str] = Field(
-        ..., min_length=1, description="List of track IDs (Spotify IDs or URIs)"
-    )
-    preferences: Preferences | None = Field(default_factory=Preferences)
-
-
-class RecommendResponse(BaseModel):
-    track_id: str
-    metadata: dict[str, Any]  # pyright: ignore[reportExplicitAny]
-    confidence: float
-    reasoning: dict[str, Any]  # pyright: ignore[reportExplicitAny]
 
 
 @app.get("/health")
@@ -99,7 +69,7 @@ async def get_recommendation(request: RecommendRequest):
         # Normalize history IDs (remove spotify:track: prefix if present)
         clean_history = [id.split(":")[-1] for id in request.listening_history]
 
-        pref_dict = request.preferences.model_dump() if request.preferences else {}
+        pref_dict = request.preferences
 
         recommendation = await engine.recommend(clean_history, pref_dict)
 
@@ -108,7 +78,7 @@ async def get_recommendation(request: RecommendRequest):
                 status_code=404, detail="No suitable recommendation found."
             )
 
-        return recommendation
+        return RecommendResponse.model_validate(recommendation)
 
     except HTTPException:
         raise
