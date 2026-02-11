@@ -478,20 +478,44 @@ class RecommendationEngine:
 
                     cand_features = bulk_features.get(track_spotify_id)
 
-                    # Build candidate metadata from ReccoBeats data
-                    cand_meta = {
-                        "track_id": track_spotify_id,
-                        "title": track.get("trackTitle"),
-                        "artist": (
-                            track.get("artists", [{}])[0].get("name")
-                            if track.get("artists")
-                            else None
-                        ),
-                        "album": None,
-                        "year": None,
-                        "popularity": track.get("popularity"),
-                        "genres": [],
-                    }
+                    # Fetch rich metadata from Spotify (cache-first)
+                    cand_spotify_meta = self.cache.get_spotify_metadata(
+                        track_spotify_id
+                    )
+                    if not cand_spotify_meta:
+                        cand_spotify_meta = self.spotify.get_track_metadata(
+                            track_spotify_id
+                        )
+                        if cand_spotify_meta:
+                            self.cache.set_spotify_metadata(
+                                track_spotify_id, cand_spotify_meta
+                            )
+
+                    if cand_spotify_meta:
+                        cand_meta = {
+                            "track_id": track_spotify_id,
+                            "title": cand_spotify_meta.title,
+                            "artist": cand_spotify_meta.artist,
+                            "album": cand_spotify_meta.album,
+                            "year": cand_spotify_meta.year,
+                            "popularity": cand_spotify_meta.popularity,
+                            "genres": cand_spotify_meta.genres,
+                        }
+                    else:
+                        # Fallback to sparse ReccoBeats data
+                        cand_meta = {
+                            "track_id": track_spotify_id,
+                            "title": track.get("trackTitle"),
+                            "artist": (
+                                track.get("artists", [{}])[0].get("name")
+                                if track.get("artists")
+                                else None
+                            ),
+                            "album": None,
+                            "year": None,
+                            "popularity": track.get("popularity"),
+                            "genres": [],
+                        }
 
                     candidates.append(
                         {"metadata": cand_meta, "features": cand_features}

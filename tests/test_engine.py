@@ -123,8 +123,21 @@ async def test_recommend_with_audio_features(
     spotify, reccobeats, cache = mock_services
     engine = RecommendationEngine(spotify, reccobeats, cache)
 
-    # Setup mocks
-    spotify.get_track_metadata.return_value = sample_metadata
+    # Candidate metadata returned by Spotify
+    candidate_meta = sample_metadata.model_copy(
+        update={
+            "track_id": "rec_track_1",
+            "title": "Similar Song",
+            "artist": "Artist B",
+            "artist_id": "artist-2",
+            "genres": ["rock"],
+        }
+    )
+
+    # Return appropriate metadata for history and candidate tracks
+    spotify.get_track_metadata.side_effect = lambda tid: (
+        sample_metadata if tid == "track1" else candidate_meta
+    )
 
     # ReccoBeats returns audio features and recommendations
     reccobeats.get_audio_features = AsyncMock(return_value=sample_features)
@@ -154,6 +167,8 @@ async def test_recommend_with_audio_features(
     assert result is not None
     assert "track_id" in result
     assert result["reasoning"]["recommendation_type"] == "audio_features"
+    # With enriched metadata, confidence should be well above this threshold
+    assert result["confidence"] > 0.6
 
 
 @pytest.mark.asyncio
@@ -233,10 +248,15 @@ async def test_recommend_multi_track_history(
 
     meta_a = sample_metadata.model_copy(update={"track_id": "t1", "genres": ["rock"]})
     meta_b = sample_metadata.model_copy(update={"track_id": "t2", "genres": ["pop"]})
+    meta_rec = sample_metadata.model_copy(
+        update={"track_id": "rec_track_2", "genres": ["rock", "pop"]}
+    )
 
-    # Return different metadata for each track
+    # Return different metadata for each track (including candidate)
     spotify.get_track_metadata.side_effect = lambda tid: (
-        meta_a if tid == "t1" else meta_b if tid == "t2" else None
+        meta_a
+        if tid == "t1"
+        else meta_b if tid == "t2" else meta_rec if tid == "rec_track_2" else None
     )
 
     reccobeats.get_audio_features = AsyncMock(return_value=sample_features)
@@ -259,5 +279,56 @@ async def test_recommend_multi_track_history(
 
     assert result is not None
     assert result["reasoning"]["session_tracks_used"] == 2
-    # Both tracks' metadata should have been fetched
-    assert spotify.get_track_metadata.call_count >= 2
+    # History + candidate metadata should have been fetched
+    assert spotify.get_track_metadata.call_count >= 3
+
+
+@pytest.mark.asyncio
+async def test_candidate_metadata_enrichment(
+    mock_services, sample_metadata, sample_features
+):
+    """Test that enriching candidates with Spotify metadata produces scores above threshold"""
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
+
+    # Candidate with matching genre and similar year
+    candidate_meta = sample_metadata.model_copy(
+        update={
+            "track_id": "enriched_track",
+            "title": "Enriched Song",
+            "artist": "Artist B",
+            "artist_id": "artist-2",
+            "genres": ["rock"],
+            "year": 2021,
+            "popularity": 70,
+        }
+    )
+
+    spotify.get_track_metadata.side_effect = lambda tid: (
+        sample_metadata if tid == "track1" else candidate_meta
+    )
+
+    reccobeats.get_audio_features = AsyncMock(return_value=sample_features)
+    reccobeats.get_recommendations = AsyncMock(
+        return_value=[
+            {
+                "id": "rb-uuid-enrich",
+                "trackTitle": "Enriched Song",
+                "artists": [{"id": "a2", "name": "Artist B", "href": ""}],
+                "href": "https://open.spotify.com/track/enriched_track",
+                "popularity": 70,
+            }
+        ]
+    )
+    reccobeats.get_bulk_audio_features = AsyncMock(
+        return_value={"enriched_track": sample_features}
+    )
+
+    result = await engine.recommend(["track1"], Preferences())
+
+    assert result is not None
+    # With enriched metadata (matching genre, close year, audio features),
+    # score should be well above this threshold
+    assert (
+        result["confidence"] > 0.7
+    ), f"Expected confidence > 0.7 with enriched metadata, got {result['confidence']}"
