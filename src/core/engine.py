@@ -547,24 +547,10 @@ class RecommendationEngine:
         cand_meta = best_candidate.get("metadata", {})
         track_id = cand_meta.get("track_id")
 
-        # Fetch full rich metadata from Spotify (includes album_art_url)
-        rich_metadata = self.cache.get_spotify_metadata(track_id)
-        if not rich_metadata:
-            rich_metadata = self.spotify.get_track_metadata(track_id)
-            if rich_metadata:
-                self.cache.set_spotify_metadata(track_id, rich_metadata)
-
-        # Fallback to basic metadata if Spotify fetch fails
-        final_meta = (
-            rich_metadata
-            if rich_metadata
-            else {
-                "title": cand_meta.get("title"),
-                "artist": cand_meta.get("artist"),
-                "album": cand_meta.get("album"),
-                "year": cand_meta.get("year"),
-            }
-        )
+        # Retrieve Spotify metadata (already cached during candidate scoring)
+        final_meta = self.cache.get_spotify_metadata(track_id)
+        if not final_meta:
+            final_meta = self.spotify.get_track_metadata(track_id)
 
         return {
             "track_id": track_id,
