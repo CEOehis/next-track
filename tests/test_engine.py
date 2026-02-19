@@ -51,56 +51,6 @@ def sample_features():
     )
 
 
-def test_calculate_score_with_audio_features(
-    mock_services, sample_metadata, sample_features
-):
-    spotify, reccobeats, cache = mock_services
-    engine = RecommendationEngine(spotify, reccobeats, cache)
-
-    # Identical features should have high score
-    score = engine.calculate_score(
-        sample_metadata, sample_features, sample_metadata, sample_features, {}
-    )
-    assert score > 0.9
-
-
-def test_calculate_score_metadata_only(mock_services, sample_metadata):
-    spotify, reccobeats, cache = mock_services
-    engine = RecommendationEngine(spotify, reccobeats, cache)
-
-    # No audio features, uses metadata fallback
-    score = engine.calculate_score(sample_metadata, None, sample_metadata, None, {})
-    # Same metadata should still score well
-    assert score > 0.5
-
-
-def test_calculate_score_with_energy_shift(
-    mock_services, sample_metadata, sample_features
-):
-    spotify, reccobeats, cache = mock_services
-    engine = RecommendationEngine(spotify, reccobeats, cache)
-
-    # Low energy candidate
-    low_energy_features = sample_features.model_copy(update={"energy": 0.2})
-
-    # Without shift
-    score1 = engine.calculate_score(
-        sample_metadata, sample_features, sample_metadata, low_energy_features, {}
-    )
-
-    # With energy shift towards low energy
-    score2 = engine.calculate_score(
-        sample_metadata,
-        sample_features,
-        sample_metadata,
-        low_energy_features,
-        {"energy_shift": -0.6},
-    )
-
-    # score2 should be higher because we shifted target towards candidate
-    assert score2 > score1
-
-
 def test_build_target_features(mock_services, sample_features):
     """Test that user preferences are correctly mapped to ReccoBeats query params."""
     spotify, reccobeats, cache = mock_services

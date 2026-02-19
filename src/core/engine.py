@@ -5,7 +5,7 @@ import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 
 from src.models.preferences import Preferences
-from src.models.track import AudioFeatures, Track, TrackMetadata
+from src.models.track import AudioFeatures, Track
 from src.services.cache import CacheService
 from src.services.reccobeats import ReccoBeatsService
 from src.services.spotify import SpotifyService
@@ -236,116 +236,6 @@ class RecommendationEngine:
             total *= 1.0 - (diversity * 0.2)
 
         return total
-
-    def _calculate_audio_score(
-        self,
-        target_features: AudioFeatures,
-        candidate_features: AudioFeatures,
-        preferences: dict[str, float],
-    ) -> float:
-        """Calculate audio feature similarity with preference shifts."""
-        target_vec = self._extract_feature_vector(target_features)
-
-        # Apply energy_shift and valence_shift
-        shifted_target = target_vec.copy()
-        shifted_target[0, 1] = np.clip(
-            shifted_target[0, 1] + preferences.get("energy_shift", 0.0), 0.0, 1.0
-        )
-        shifted_target[0, 2] = np.clip(
-            shifted_target[0, 2] + preferences.get("valence_shift", 0.0), 0.0, 1.0
-        )
-
-        candidate_vec = self._extract_feature_vector(candidate_features)
-        return float(cosine_similarity(shifted_target, candidate_vec)[0][0])
-
-    def _calculate_metadata_score(
-        self, target_meta: TrackMetadata, candidate_meta: TrackMetadata
-    ) -> float:
-        """Calculate metadata-only similarity score (fallback)."""
-        # Genre match
-        target_genres = set(target_meta.genres)
-        candidate_genres = set(candidate_meta.genres)
-        genre_match = 0.0
-        if target_genres and candidate_genres:
-            common = target_genres.intersection(candidate_genres)
-            genre_match = len(common) / max(len(target_genres), len(candidate_genres))
-
-        # Artist match
-        artist_match = 1.0 if target_meta.artist == candidate_meta.artist else 0.0
-
-        # Year proximity
-        year_score = 0.5
-        if target_meta.year and candidate_meta.year:
-            diff = abs(target_meta.year - candidate_meta.year)
-            year_score = max(0, 1.0 - (diff / 50.0))
-
-        # Popularity similarity
-        pop_score = 0.5
-        if target_meta.popularity is not None and candidate_meta.popularity is not None:
-            pop_diff = abs(target_meta.popularity - candidate_meta.popularity)
-            pop_score = max(0, 1.0 - (pop_diff / 100.0))
-
-        return (
-            genre_match * self.fallback_weights["genre"]
-            + artist_match * self.fallback_weights["artist"]
-            + year_score * self.fallback_weights["year"]
-            + pop_score * self.fallback_weights["popularity"]
-        )
-
-    def calculate_score(
-        self,
-        target_meta: TrackMetadata,
-        target_features: AudioFeatures | None,
-        candidate_meta: TrackMetadata,
-        candidate_features: AudioFeatures | None,
-        preferences: dict[str, float],
-    ) -> float:
-        """Calculate weighted similarity score between target and candidate."""
-
-        # If we have audio features for both, use full scoring
-        if target_features and candidate_features:
-            audio_sim = self._calculate_audio_score(
-                target_features, candidate_features, preferences
-            )
-
-            # Genre match
-            target_genres = set(target_meta.genres)
-            candidate_genres = set(candidate_meta.genres)
-            genre_match = 0.0
-            if target_genres and candidate_genres:
-                common = target_genres.intersection(candidate_genres)
-                genre_match = len(common) / max(
-                    len(target_genres), len(candidate_genres)
-                )
-
-            # Artist match
-            artist_match = 1.0 if target_meta.artist == candidate_meta.artist else 0.0
-
-            # Year proximity
-            year_score = 0.5
-            if target_meta.year and candidate_meta.year:
-                diff = abs(target_meta.year - candidate_meta.year)
-                year_score = max(0, 1.0 - (diff / 50.0))
-
-            total_score = (
-                audio_sim * self.weights["audio_features"]
-                + genre_match * self.weights["genre"]
-                + artist_match * self.weights["artist"]
-                + year_score * self.weights["year"]
-            )
-        else:
-            # Fallback to metadata-only scoring
-            total_score = self._calculate_metadata_score(
-                target_meta,
-                candidate_meta,
-            )
-
-        # Apply diversity preference
-        diversity = preferences.get("diversity", 0.0)
-        if diversity > 0.5 and total_score > 0.9:
-            total_score *= 1.0 - (diversity * 0.2)
-
-        return total_score
 
     def _build_target_features(
         self, seed_features: AudioFeatures, preferences: Preferences

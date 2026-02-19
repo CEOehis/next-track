@@ -85,15 +85,6 @@ class SpotifyService:
             print(f"Error fetching track {track_id} from Spotify: {e}")
             return None
 
-    def get_artist_genres(self, artist_id: str) -> list[str]:
-        """Get genres for an artist."""
-        try:
-            artist_info = self.sp.artist(artist_id)
-            return artist_info.get("genres", []) if artist_info else []
-        except Exception as e:
-            print(f"Error fetching artist {artist_id} genres: {e}")
-            return []
-
     def search_tracks(self, query: str, limit: int = 10) -> dict[str, Any]:
         """Search Spotify for tracks matching the query."""
         try:
