@@ -1,4 +1,4 @@
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from pydantic import BaseModel, Field
 
@@ -38,6 +38,29 @@ class Track(BaseModel):
     @property
     def id(self) -> str | None:
         return self.metadata.track_id if self.metadata else None
+
+
+class SessionProfile(TypedDict):
+    """Aggregated session profile from listening history."""
+
+    features_vector: Any  # np.ndarray | None (avoid numpy import in models)
+    raw_features: AudioFeatures | None
+    genres: set[str]
+    artists: set[str]
+    avg_year: float | None
+    avg_popularity: float | None
+
+
+class CandidateMetadata(TypedDict):
+    """Metadata for a recommendation candidate."""
+
+    track_id: str
+    title: str | None
+    artist: str | None
+    album: str | None
+    year: int | None
+    popularity: int | None
+    genres: list[str]
 
 
 # Spotify

@@ -85,6 +85,87 @@ class SpotifyService:
             print(f"Error fetching track {track_id} from Spotify: {e}")
             return None
 
+    def get_bulk_track_metadata(
+        self, track_ids: list[str]
+    ) -> dict[str, TrackMetadata]:
+        """Fetch metadata for multiple tracks in bulk (max 50 per call).
+
+        Uses sp.tracks() and sp.artists() for batch fetching,
+        reducing N+N serial API calls to 2 bulk calls.
+        """
+        result: dict[str, TrackMetadata] = {}
+        if not track_ids:
+            return result
+
+        try:
+            # Spotify allows max 50 tracks per call
+            tracks_response = self.sp.tracks(  # pyright: ignore[reportUnknownMemberType]
+                track_ids[:50]
+            )
+            tracks_list: list[SpotifyTrack] = tracks_response.get("tracks", [])
+
+            # Collect unique artist IDs for bulk genre fetch
+            artist_ids: list[str] = []
+            for track_info in tracks_list:
+                if track_info and track_info["artists"]:
+                    aid = track_info["artists"][0]["id"]
+                    if aid not in artist_ids:
+                        artist_ids.append(aid)
+
+            # Bulk fetch artist info (max 50)
+            artist_genres: dict[str, list[str]] = {}
+            if artist_ids:
+                artists_response = self.sp.artists(  # pyright: ignore[reportUnknownMemberType]
+                    artist_ids[:50]
+                )
+                for artist_info in artists_response.get("artists", []):
+                    if artist_info:
+                        artist_genres[artist_info["id"]] = artist_info.get(
+                            "genres", []
+                        )
+
+            # Build TrackMetadata for each track
+            for track_info in tracks_list:
+                if not track_info:
+                    continue
+
+                tid = track_info["id"]
+                artist_id = track_info["artists"][0]["id"]
+                genres = artist_genres.get(artist_id, [])
+
+                isrc = None
+                if track_info.get("external_ids"):
+                    isrc = track_info["external_ids"].get("isrc")
+
+                album_art_url = None
+                if (
+                    track_info["album"].get("images")
+                    and len(track_info["album"]["images"]) > 0
+                ):
+                    album_art_url = track_info["album"]["images"][0]["url"]
+
+                result[tid] = TrackMetadata(
+                    track_id=tid,
+                    title=track_info["name"],
+                    artist=track_info["artists"][0]["name"],
+                    artist_id=artist_id,
+                    album=track_info["album"]["name"],
+                    year=(
+                        int(track_info["album"]["release_date"][:4])
+                        if track_info["album"].get("release_date")
+                        else None
+                    ),
+                    duration_ms=track_info["duration_ms"],
+                    popularity=track_info["popularity"],
+                    genres=genres,
+                    isrc=isrc,
+                    album_art_url=album_art_url,
+                )
+        except Exception as e:
+            print(f"Error bulk-fetching tracks from Spotify: {e}")
+
+        return result
+
     def search_tracks(self, query: str, limit: int = 10) -> dict[str, Any]:
         """Search Spotify for tracks matching the query."""
         try:

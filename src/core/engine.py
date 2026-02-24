@@ -5,7 +5,7 @@ import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 
 from src.models.preferences import Preferences
-from src.models.track import AudioFeatures, Track
+from src.models.track import AudioFeatures, CandidateMetadata, SessionProfile, Track
 from src.services.cache import CacheService
 from src.services.reccobeats import ReccoBeatsService
 from src.services.spotify import SpotifyService
@@ -60,12 +60,11 @@ class RecommendationEngine:
         self,
         track_data: list[Track],
         decay: float = 0.7,
-    ) -> dict[str, Any]:
+    ) -> SessionProfile:
         """Aggregate metadata and features across history tracks into a session profile.
 
         Args:
-            track_data: List of {"metadata": ..., "features": ...} dicts,
-                        ordered oldest → newest.
+            track_data: List of Track objects, ordered oldest → newest.
             decay: Exponential decay factor. Higher = more weight on recent tracks.
 
         Returns:
@@ -154,13 +153,43 @@ class RecommendationEngine:
 
     def _calculate_session_score(
         self,
-        session: dict[str, Any],
-        candidate_meta: dict[str, Any],
+        session: SessionProfile,
+        candidate_meta: CandidateMetadata,
         candidate_features: AudioFeatures,
         preferences: Preferences,
     ) -> float:
         """Score a candidate against the aggregated session profile."""
         session_vec = session.get("features_vector")
+
+        # Genre overlap against session's union of genres
+        cand_genres = set(candidate_meta.get("genres", []))
+        genre_match = 0.0
+        if session["genres"] and cand_genres:
+            common = session["genres"].intersection(cand_genres)
+            genre_match = len(common) / max(
+                len(session["genres"]), len(cand_genres)
+            )
+
+        # Artist match against session's artist set
+        artist_match = (
+            1.0 if candidate_meta.get("artist") in session["artists"] else 0.0
+        )
+
+        # Year proximity to session's weighted average year
+        year_score = 0.5
+        if session["avg_year"] and candidate_meta.get("year"):
+            diff = abs(session["avg_year"] - candidate_meta["year"])
+            year_score = max(0, 1.0 - (diff / 50.0))
+
+            # Recency bias: directional boost for newer/older candidates
+            recency = preferences.recency_bias
+            if recency != 0.0:
+                direction = candidate_meta["year"] - session["avg_year"]
+                # Positive recency + newer candidate → bonus; negative + older → bonus
+                if (recency > 0 and direction > 0) or (recency < 0 and direction < 0):
+                    year_score = min(1.0, year_score + abs(recency) * 0.3)
+                else:
+                    year_score = max(0.0, year_score - abs(recency) * 0.15)
 
         if session_vec is not None and candidate_features:
             # Apply preference shifts to session vector
@@ -170,51 +199,23 @@ class RecommendationEngine:
             cand_vec = self._extract_feature_vector(candidate_features)
             audio_sim = float(cosine_similarity(shifted, cand_vec)[0][0])
 
-            # Genre overlap against session's union of genres
-            cand_genres = set(candidate_meta.get("genres", []))
-            genre_match = 0.0
-            if session["genres"] and cand_genres:
-                common = session["genres"].intersection(cand_genres)
-                genre_match = len(common) / max(
-                    len(session["genres"]), len(cand_genres)
-                )
-
-            # Artist match against session's artist set
-            artist_match = (
-                1.0 if candidate_meta.get("artist") in session["artists"] else 0.0
-            )
-
-            # Year proximity to session's weighted average year
-            year_score = 0.5
-            if session["avg_year"] and candidate_meta.get("year"):
-                diff = abs(session["avg_year"] - candidate_meta["year"])
-                year_score = max(0, 1.0 - (diff / 50.0))
+            # Genre strictness: scale genre weight dynamically (range 0.15–0.45)
+            genre_strictness = preferences.genre_strictness
+            base_genre = self.weights["genre"]  # 0.30
+            genre_w = base_genre * (0.5 + genre_strictness)  # 0.15–0.45
+            # Redistribute the difference across audio and artist
+            remainder = base_genre - genre_w
+            audio_w = self.weights["audio_features"] + remainder * 0.7
+            artist_w = self.weights["artist"] + remainder * 0.3
 
             total = (
-                audio_sim * self.weights["audio_features"]
-                + genre_match * self.weights["genre"]
-                + artist_match * self.weights["artist"]
+                audio_sim * audio_w
+                + genre_match * genre_w
+                + artist_match * artist_w
                 + year_score * self.weights["year"]
             )
         else:
             # Metadata-only fallback using session profile
-            cand_genres = set(candidate_meta.get("genres", []))
-            genre_match = 0.0
-            if session["genres"] and cand_genres:
-                common = session["genres"].intersection(cand_genres)
-                genre_match = len(common) / max(
-                    len(session["genres"]), len(cand_genres)
-                )
-
-            artist_match = (
-                1.0 if candidate_meta.get("artist") in session["artists"] else 0.0
-            )
-
-            year_score = 0.5
-            if session["avg_year"] and candidate_meta.get("year"):
-                diff = abs(session["avg_year"] - candidate_meta["year"])
-                year_score = max(0, 1.0 - (diff / 50.0))
-
             pop_score = 0.5
             if (
                 session["avg_popularity"] is not None
@@ -223,11 +224,20 @@ class RecommendationEngine:
                 pop_diff = abs(session["avg_popularity"] - candidate_meta["popularity"])
                 pop_score = max(0, 1.0 - (pop_diff / 100.0))
 
+            # Genre strictness: scale genre weight (range 0.25–0.75)
+            genre_strictness = preferences.genre_strictness
+            base_genre = self.fallback_weights["genre"]  # 0.50
+            genre_w = base_genre * (0.5 + genre_strictness)  # 0.25–0.75
+            remainder = base_genre - genre_w
+            artist_w = self.fallback_weights["artist"] + remainder * 0.6
+            year_w = self.fallback_weights["year"] + remainder * 0.2
+            pop_w = self.fallback_weights["popularity"] + remainder * 0.2
+
             total = (
-                genre_match * self.fallback_weights["genre"]
-                + artist_match * self.fallback_weights["artist"]
-                + year_score * self.fallback_weights["year"]
-                + pop_score * self.fallback_weights["popularity"]
+                genre_match * genre_w
+                + artist_match * artist_w
+                + year_score * year_w
+                + pop_score * pop_w
             )
 
         # Diversity dampening
@@ -361,25 +371,31 @@ class RecommendationEngine:
                         self.cache.set_audio_features(sid, features)
                         bulk_features[sid] = features
 
+                # 4b. Bulk fetch Spotify metadata — cache-first
+                bulk_metadata: dict[str, Any] = {}
+                uncached_meta_ids: list[str] = []
+                for sid in candidate_spotify_ids:
+                    cached_meta = self.cache.get_spotify_metadata(sid)
+                    if cached_meta:
+                        bulk_metadata[sid] = cached_meta
+                    else:
+                        uncached_meta_ids.append(sid)
+
+                if uncached_meta_ids:
+                    fresh_meta = self.spotify.get_bulk_track_metadata(
+                        uncached_meta_ids
+                    )
+                    for sid, meta in fresh_meta.items():
+                        self.cache.set_spotify_metadata(sid, meta)
+                        bulk_metadata[sid] = meta
+
                 for track in rec_tracks:
                     track_spotify_id = self._extract_spotify_id(track)
                     if not track_spotify_id or track_spotify_id in history_ids:
                         continue
 
                     cand_features = bulk_features.get(track_spotify_id)
-
-                    # Fetch rich metadata from Spotify (cache-first)
-                    cand_spotify_meta = self.cache.get_spotify_metadata(
-                        track_spotify_id
-                    )
-                    if not cand_spotify_meta:
-                        cand_spotify_meta = self.spotify.get_track_metadata(
-                            track_spotify_id
-                        )
-                        if cand_spotify_meta:
-                            self.cache.set_spotify_metadata(
-                                track_spotify_id, cand_spotify_meta
-                            )
+                    cand_spotify_meta = bulk_metadata.get(track_spotify_id)
 
                     if cand_spotify_meta:
                         cand_meta = {
@@ -463,5 +479,4 @@ class RecommendationEngine:
         href = track.get("href", "")
         if "open.spotify.com/track/" in href:
             return href.split("open.spotify.com/track/")[-1].split("?")[0]
-        # If no Spotify href, use ReccoBeats ID as fallback
-        return track.get("id")
+        return None

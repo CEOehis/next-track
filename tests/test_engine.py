@@ -73,7 +73,10 @@ async def test_recommend_with_audio_features(
     spotify, reccobeats, cache = mock_services
     engine = RecommendationEngine(spotify, reccobeats, cache)
 
-    # Candidate metadata returned by Spotify
+    # History metadata
+    spotify.get_track_metadata.return_value = sample_metadata
+
+    # Candidate metadata returned by bulk fetch
     candidate_meta = sample_metadata.model_copy(
         update={
             "track_id": "rec_track_1",
@@ -83,11 +86,7 @@ async def test_recommend_with_audio_features(
             "genres": ["rock"],
         }
     )
-
-    # Return appropriate metadata for history and candidate tracks
-    spotify.get_track_metadata.side_effect = lambda tid: (
-        sample_metadata if tid == "track1" else candidate_meta
-    )
+    spotify.get_bulk_track_metadata.return_value = {"rec_track_1": candidate_meta}
 
     # ReccoBeats returns audio features and recommendations
     reccobeats.get_audio_features = AsyncMock(return_value=sample_features)
@@ -202,12 +201,12 @@ async def test_recommend_multi_track_history(
         update={"track_id": "rec_track_2", "genres": ["rock", "pop"]}
     )
 
-    # Return different metadata for each track (including candidate)
+    # History metadata (called per track)
     spotify.get_track_metadata.side_effect = lambda tid: (
-        meta_a
-        if tid == "t1"
-        else meta_b if tid == "t2" else meta_rec if tid == "rec_track_2" else None
+        meta_a if tid == "t1" else meta_b if tid == "t2" else None
     )
+    # Candidate metadata (bulk)
+    spotify.get_bulk_track_metadata.return_value = {"rec_track_2": meta_rec}
 
     reccobeats.get_audio_features = AsyncMock(return_value=sample_features)
     reccobeats.get_recommendations = AsyncMock(
@@ -229,8 +228,9 @@ async def test_recommend_multi_track_history(
 
     assert result is not None
     assert result["reasoning"]["session_tracks_used"] == 2
-    # History + candidate metadata should have been fetched
-    assert spotify.get_track_metadata.call_count >= 3
+    # History metadata fetched per track, candidate metadata fetched in bulk
+    assert spotify.get_track_metadata.call_count >= 2
+    spotify.get_bulk_track_metadata.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -254,9 +254,10 @@ async def test_candidate_metadata_enrichment(
         }
     )
 
-    spotify.get_track_metadata.side_effect = lambda tid: (
-        sample_metadata if tid == "track1" else candidate_meta
-    )
+    # History metadata
+    spotify.get_track_metadata.return_value = sample_metadata
+    # Candidate metadata (bulk)
+    spotify.get_bulk_track_metadata.return_value = {"enriched_track": candidate_meta}
 
     reccobeats.get_audio_features = AsyncMock(return_value=sample_features)
     reccobeats.get_recommendations = AsyncMock(
@@ -282,3 +283,100 @@ async def test_candidate_metadata_enrichment(
     assert (
         result["confidence"] > 0.7
     ), f"Expected confidence > 0.7 with enriched metadata, got {result['confidence']}"
+
+
+def test_genre_strictness_effect(mock_services, sample_features):
+    """High genre_strictness should penalize genre-mismatched candidates more."""
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
+
+    session = {
+        "features_vector": engine._extract_feature_vector(sample_features),
+        "raw_features": sample_features,
+        "genres": {"rock", "indie"},
+        "artists": set(),
+        "avg_year": 2020,
+        "avg_popularity": 70,
+    }
+    # Candidate has NO genre overlap
+    cand_meta = {"genres": ["jazz"], "artist": "Other", "year": 2020, "popularity": 70}
+
+    score_strict = engine._calculate_session_score(
+        session, cand_meta, sample_features,
+        Preferences(genre_strictness=1.0),
+    )
+    score_relaxed = engine._calculate_session_score(
+        session, cand_meta, sample_features,
+        Preferences(genre_strictness=0.0),
+    )
+    # Relaxed should score higher since genre matters less
+    assert score_relaxed > score_strict
+
+
+def test_recency_bias_positive(mock_services, sample_features):
+    """Positive recency_bias should favor newer candidates."""
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
+
+    session = {
+        "features_vector": engine._extract_feature_vector(sample_features),
+        "raw_features": sample_features,
+        "genres": {"rock"},
+        "artists": set(),
+        "avg_year": 2015,
+        "avg_popularity": 70,
+    }
+
+    newer = {"genres": ["rock"], "artist": "A", "year": 2024, "popularity": 70}
+    older = {"genres": ["rock"], "artist": "A", "year": 2006, "popularity": 70}
+
+    prefs = Preferences(recency_bias=0.8)
+    score_newer = engine._calculate_session_score(session, newer, sample_features, prefs)
+    score_older = engine._calculate_session_score(session, older, sample_features, prefs)
+
+    assert score_newer > score_older
+
+
+def test_recency_bias_negative(mock_services, sample_features):
+    """Negative recency_bias should favor older candidates."""
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
+
+    session = {
+        "features_vector": engine._extract_feature_vector(sample_features),
+        "raw_features": sample_features,
+        "genres": {"rock"},
+        "artists": set(),
+        "avg_year": 2015,
+        "avg_popularity": 70,
+    }
+
+    newer = {"genres": ["rock"], "artist": "A", "year": 2024, "popularity": 70}
+    older = {"genres": ["rock"], "artist": "A", "year": 2006, "popularity": 70}
+
+    prefs = Preferences(recency_bias=-0.8)
+    score_newer = engine._calculate_session_score(session, newer, sample_features, prefs)
+    score_older = engine._calculate_session_score(session, older, sample_features, prefs)
+
+    assert score_older > score_newer
+
+
+def test_extract_spotify_id_valid_href(mock_services):
+    """Extract correct Spotify ID from a valid href."""
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
+
+    track = {"href": "https://open.spotify.com/track/abc123xyz", "id": "rb-uuid"}
+    assert engine._extract_spotify_id(track) == "abc123xyz"
+
+
+def test_extract_spotify_id_no_spotify_href(mock_services):
+    """Return None when no Spotify href is present (not a ReccoBeats UUID)."""
+    spotify, reccobeats, cache = mock_services
+    engine = RecommendationEngine(spotify, reccobeats, cache)
+
+    track = {"href": "https://some-other-site.com/track/xyz", "id": "rb-uuid-456"}
+    assert engine._extract_spotify_id(track) is None
+
+    track_no_href = {"id": "rb-uuid-789"}
+    assert engine._extract_spotify_id(track_no_href) is None
