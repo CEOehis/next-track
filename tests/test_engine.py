@@ -180,10 +180,12 @@ def test_build_session_profile(mock_services, sample_features):
     # raw_features reconstructed
     # More recent track (index 1) should have higher weight,
     # so avg energy should be closer to 0.4 than 0.8
+    assert profile["raw_features"] is not None
     assert profile["raw_features"].energy is not None
     assert profile["raw_features"].energy < 0.65
 
     # Year should be weighted toward 2022
+    assert profile["avg_year"] is not None
     assert profile["avg_year"] > 2019
 
 
@@ -302,11 +304,11 @@ def test_genre_strictness_effect(mock_services, sample_features):
     cand_meta = {"genres": ["jazz"], "artist": "Other", "year": 2020, "popularity": 70}
 
     score_strict = engine._calculate_session_score(
-        session, cand_meta, sample_features,
+        session, cand_meta, sample_features,  # type: ignore
         Preferences(genre_strictness=1.0),
     )
     score_relaxed = engine._calculate_session_score(
-        session, cand_meta, sample_features,
+        session, cand_meta, sample_features,  # type: ignore
         Preferences(genre_strictness=0.0),
     )
     # Relaxed should score higher since genre matters less
@@ -331,8 +333,8 @@ def test_recency_bias_positive(mock_services, sample_features):
     older = {"genres": ["rock"], "artist": "A", "year": 2006, "popularity": 70}
 
     prefs = Preferences(recency_bias=0.8)
-    score_newer = engine._calculate_session_score(session, newer, sample_features, prefs)
-    score_older = engine._calculate_session_score(session, older, sample_features, prefs)
+    score_newer = engine._calculate_session_score(session, newer, sample_features, prefs)  # type: ignore
+    score_older = engine._calculate_session_score(session, older, sample_features, prefs)  # type: ignore
 
     assert score_newer > score_older
 
@@ -355,8 +357,8 @@ def test_recency_bias_negative(mock_services, sample_features):
     older = {"genres": ["rock"], "artist": "A", "year": 2006, "popularity": 70}
 
     prefs = Preferences(recency_bias=-0.8)
-    score_newer = engine._calculate_session_score(session, newer, sample_features, prefs)
-    score_older = engine._calculate_session_score(session, older, sample_features, prefs)
+    score_newer = engine._calculate_session_score(session, newer, sample_features, prefs)  # type: ignore
+    score_older = engine._calculate_session_score(session, older, sample_features, prefs)  # type: ignore
 
     assert score_older > score_newer
 

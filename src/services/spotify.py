@@ -102,6 +102,8 @@ class SpotifyService:
             tracks_response = self.sp.tracks(  # pyright: ignore[reportUnknownMemberType]
                 track_ids[:50]
             )
+            if not tracks_response:
+                return result
             tracks_list: list[SpotifyTrack] = tracks_response.get("tracks", [])
 
             # Collect unique artist IDs for bulk genre fetch
@@ -118,11 +120,12 @@ class SpotifyService:
                 artists_response = self.sp.artists(  # pyright: ignore[reportUnknownMemberType]
                     artist_ids[:50]
                 )
-                for artist_info in artists_response.get("artists", []):
-                    if artist_info:
-                        artist_genres[artist_info["id"]] = artist_info.get(
-                            "genres", []
-                        )
+                if artists_response:
+                    for artist_info in artists_response.get("artists", []):
+                        if artist_info:
+                            artist_genres[artist_info["id"]] = artist_info.get(
+                                "genres", []
+                            )
 
             # Build TrackMetadata for each track
             for track_info in tracks_list:
@@ -170,7 +173,7 @@ class SpotifyService:
         """Search Spotify for tracks matching the query."""
         try:
             results = self.sp.search(q=query, type="track", limit=limit)
-            return results.get("tracks", {})
+            return results.get("tracks", {}) if results else {"items": []}
         except Exception as e:
             print(f"Error searching tracks: {e}")
             return {"items": []}

@@ -177,14 +177,17 @@ class RecommendationEngine:
 
         # Year proximity to session's weighted average year
         year_score = 0.5
-        if session["avg_year"] and candidate_meta.get("year"):
-            diff = abs(session["avg_year"] - candidate_meta["year"])
+        session_year = session["avg_year"]
+        cand_year = candidate_meta.get("year")
+        
+        if session_year is not None and cand_year is not None:
+            diff = abs(session_year - cand_year)
             year_score = max(0, 1.0 - (diff / 50.0))
 
             # Recency bias: directional boost for newer/older candidates
             recency = preferences.recency_bias
             if recency != 0.0:
-                direction = candidate_meta["year"] - session["avg_year"]
+                direction = cand_year - session_year
                 # Positive recency + newer candidate → bonus; negative + older → bonus
                 if (recency > 0 and direction > 0) or (recency < 0 and direction < 0):
                     year_score = min(1.0, year_score + abs(recency) * 0.3)
@@ -217,11 +220,10 @@ class RecommendationEngine:
         else:
             # Metadata-only fallback using session profile
             pop_score = 0.5
-            if (
-                session["avg_popularity"] is not None
-                and candidate_meta.get("popularity") is not None
-            ):
-                pop_diff = abs(session["avg_popularity"] - candidate_meta["popularity"])
+            session_pop = session["avg_popularity"]
+            cand_pop = candidate_meta.get("popularity")
+            if session_pop is not None and cand_pop is not None:
+                pop_diff = abs(session_pop - cand_pop)
                 pop_score = max(0, 1.0 - (pop_diff / 100.0))
 
             # Genre strictness: scale genre weight (range 0.25–0.75)
@@ -323,10 +325,11 @@ class RecommendationEngine:
         candidates = []
         recommendation_type = "metadata_only"
 
-        if any_features and session.get("raw_features"):
+        raw_features = session.get("raw_features")
+        if any_features and raw_features is not None:
             # Compute target features with user preferences applied
             feature_targets = self._build_target_features(
-                session["raw_features"], preferences
+                raw_features, preferences
             )
 
             # Use up to last 5 tracks as seeds for ReccoBeats
