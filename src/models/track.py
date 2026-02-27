@@ -51,7 +51,7 @@ class SessionProfile(TypedDict):
     avg_popularity: float | None
 
 
-class CandidateMetadata(TypedDict):
+class CandidateMetadata(BaseModel):
     """Metadata for a recommendation candidate."""
 
     track_id: str
@@ -60,7 +60,39 @@ class CandidateMetadata(TypedDict):
     album: str | None
     year: int | None
     popularity: int | None
-    genres: list[str]
+    genres: list[str] = Field(default_factory=list)
+
+    @classmethod
+    def from_spotify(
+        cls, track_id: str, spotify_meta: TrackMetadata
+    ) -> "CandidateMetadata":
+        return cls(
+            track_id=track_id,
+            title=spotify_meta.title,
+            artist=spotify_meta.artist,
+            album=spotify_meta.album,
+            year=spotify_meta.year,
+            popularity=spotify_meta.popularity,
+            genres=spotify_meta.genres,
+        )
+
+    @classmethod
+    def from_reccobeats(
+        cls, track_id: str, track: dict[str, Any]
+    ) -> "CandidateMetadata":
+        return cls(
+            track_id=track_id,
+            title=track.get("trackTitle"),
+            artist=(
+                track.get("artists", [{}])[0].get("name")
+                if track.get("artists")
+                else None
+            ),
+            album=None,
+            year=None,
+            popularity=track.get("popularity"),
+            genres=[],
+        )
 
 
 # Spotify

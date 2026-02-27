@@ -5,7 +5,8 @@ import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 
 from src.models.preferences import Preferences
-from src.models.track import AudioFeatures, CandidateMetadata, SessionProfile, Track
+from src.models.track import (AudioFeatures, CandidateMetadata, SessionProfile,
+                              Track)
 from src.services.cache import CacheService
 from src.services.reccobeats import ReccoBeatsService
 from src.services.spotify import SpotifyService
@@ -162,24 +163,20 @@ class RecommendationEngine:
         session_vec = session.get("features_vector")
 
         # Genre overlap against session's union of genres
-        cand_genres = set(candidate_meta.get("genres", []))
+        cand_genres = set(candidate_meta.genres)
         genre_match = 0.0
         if session["genres"] and cand_genres:
             common = session["genres"].intersection(cand_genres)
-            genre_match = len(common) / max(
-                len(session["genres"]), len(cand_genres)
-            )
+            genre_match = len(common) / max(len(session["genres"]), len(cand_genres))
 
         # Artist match against session's artist set
-        artist_match = (
-            1.0 if candidate_meta.get("artist") in session["artists"] else 0.0
-        )
+        artist_match = 1.0 if candidate_meta.artist in session["artists"] else 0.0
 
         # Year proximity to session's weighted average year
         year_score = 0.5
         session_year = session["avg_year"]
-        cand_year = candidate_meta.get("year")
-        
+        cand_year = candidate_meta.year
+
         if session_year is not None and cand_year is not None:
             diff = abs(session_year - cand_year)
             year_score = max(0, 1.0 - (diff / 50.0))
@@ -221,7 +218,7 @@ class RecommendationEngine:
             # Metadata-only fallback using session profile
             pop_score = 0.5
             session_pop = session["avg_popularity"]
-            cand_pop = candidate_meta.get("popularity")
+            cand_pop = candidate_meta.popularity
             if session_pop is not None and cand_pop is not None:
                 pop_diff = abs(session_pop - cand_pop)
                 pop_score = max(0, 1.0 - (pop_diff / 100.0))
@@ -328,9 +325,7 @@ class RecommendationEngine:
         raw_features = session.get("raw_features")
         if any_features and raw_features is not None:
             # Compute target features with user preferences applied
-            feature_targets = self._build_target_features(
-                raw_features, preferences
-            )
+            feature_targets = self._build_target_features(raw_features, preferences)
 
             # Use up to last 5 tracks as seeds for ReccoBeats
             seeds = history_ids[-5:]
@@ -385,9 +380,7 @@ class RecommendationEngine:
                         uncached_meta_ids.append(sid)
 
                 if uncached_meta_ids:
-                    fresh_meta = self.spotify.get_bulk_track_metadata(
-                        uncached_meta_ids
-                    )
+                    fresh_meta = self.spotify.get_bulk_track_metadata(uncached_meta_ids)
                     for sid, meta in fresh_meta.items():
                         self.cache.set_spotify_metadata(sid, meta)
                         bulk_metadata[sid] = meta
@@ -401,30 +394,14 @@ class RecommendationEngine:
                     cand_spotify_meta = bulk_metadata.get(track_spotify_id)
 
                     if cand_spotify_meta:
-                        cand_meta = {
-                            "track_id": track_spotify_id,
-                            "title": cand_spotify_meta.title,
-                            "artist": cand_spotify_meta.artist,
-                            "album": cand_spotify_meta.album,
-                            "year": cand_spotify_meta.year,
-                            "popularity": cand_spotify_meta.popularity,
-                            "genres": cand_spotify_meta.genres,
-                        }
+                        cand_meta = CandidateMetadata.from_spotify(
+                            track_spotify_id, cand_spotify_meta
+                        )
                     else:
                         # Fallback to sparse ReccoBeats data
-                        cand_meta = {
-                            "track_id": track_spotify_id,
-                            "title": track.get("trackTitle"),
-                            "artist": (
-                                track.get("artists", [{}])[0].get("name")
-                                if track.get("artists")
-                                else None
-                            ),
-                            "album": None,
-                            "year": None,
-                            "popularity": track.get("popularity"),
-                            "genres": [],
-                        }
+                        cand_meta = CandidateMetadata.from_reccobeats(
+                            track_spotify_id, track
+                        )
 
                     candidates.append(
                         {"metadata": cand_meta, "features": cand_features}
@@ -453,8 +430,8 @@ class RecommendationEngine:
         if not best_candidate:
             return None
 
-        cand_meta = best_candidate.get("metadata", {})
-        track_id = cand_meta.get("track_id")
+        cand_meta: CandidateMetadata = best_candidate["metadata"]
+        track_id = cand_meta.track_id
 
         # Retrieve Spotify metadata (already cached during candidate scoring)
         final_meta = self.cache.get_spotify_metadata(track_id)

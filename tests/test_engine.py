@@ -4,7 +4,8 @@ import pytest
 
 from src.core.engine import RecommendationEngine
 from src.models.preferences import Preferences
-from src.models.track import AudioFeatures, Track, TrackMetadata
+from src.models.track import (AudioFeatures, CandidateMetadata, Track,
+                              TrackMetadata)
 
 
 @pytest.fixture
@@ -301,14 +302,26 @@ def test_genre_strictness_effect(mock_services, sample_features):
         "avg_popularity": 70,
     }
     # Candidate has NO genre overlap
-    cand_meta = {"genres": ["jazz"], "artist": "Other", "year": 2020, "popularity": 70}
+    cand_meta = CandidateMetadata(
+        track_id="test",
+        title="Test",
+        album="Album",
+        genres=["jazz"],
+        artist="Other",
+        year=2020,
+        popularity=70,
+    )
 
     score_strict = engine._calculate_session_score(
-        session, cand_meta, sample_features,  # type: ignore
+        session,
+        cand_meta,
+        sample_features,  # type: ignore
         Preferences(genre_strictness=1.0),
     )
     score_relaxed = engine._calculate_session_score(
-        session, cand_meta, sample_features,  # type: ignore
+        session,
+        cand_meta,
+        sample_features,  # type: ignore
         Preferences(genre_strictness=0.0),
     )
     # Relaxed should score higher since genre matters less
@@ -329,8 +342,24 @@ def test_recency_bias_positive(mock_services, sample_features):
         "avg_popularity": 70,
     }
 
-    newer = {"genres": ["rock"], "artist": "A", "year": 2024, "popularity": 70}
-    older = {"genres": ["rock"], "artist": "A", "year": 2006, "popularity": 70}
+    newer = CandidateMetadata(
+        track_id="test1",
+        title="Test",
+        album="Album",
+        genres=["rock"],
+        artist="A",
+        year=2024,
+        popularity=70,
+    )
+    older = CandidateMetadata(
+        track_id="test2",
+        title="Test",
+        album="Album",
+        genres=["rock"],
+        artist="A",
+        year=2006,
+        popularity=70,
+    )
 
     prefs = Preferences(recency_bias=0.8)
     score_newer = engine._calculate_session_score(session, newer, sample_features, prefs)  # type: ignore
@@ -353,8 +382,24 @@ def test_recency_bias_negative(mock_services, sample_features):
         "avg_popularity": 70,
     }
 
-    newer = {"genres": ["rock"], "artist": "A", "year": 2024, "popularity": 70}
-    older = {"genres": ["rock"], "artist": "A", "year": 2006, "popularity": 70}
+    newer = CandidateMetadata(
+        track_id="test1",
+        title="Test",
+        album="Album",
+        genres=["rock"],
+        artist="A",
+        year=2024,
+        popularity=70,
+    )
+    older = CandidateMetadata(
+        track_id="test2",
+        title="Test",
+        album="Album",
+        genres=["rock"],
+        artist="A",
+        year=2006,
+        popularity=70,
+    )
 
     prefs = Preferences(recency_bias=-0.8)
     score_newer = engine._calculate_session_score(session, newer, sample_features, prefs)  # type: ignore
