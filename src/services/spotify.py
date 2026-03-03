@@ -1,6 +1,7 @@
 import os
 from typing import Any
 
+import requests
 import spotipy
 from dotenv import load_dotenv
 from spotipy.oauth2 import SpotifyClientCredentials
@@ -81,13 +82,11 @@ class SpotifyService:
                 isrc=isrc,
                 album_art_url=album_art_url,
             )
-        except Exception as e:
+        except (spotipy.SpotifyException, requests.exceptions.RequestException) as e:
             print(f"Error fetching track {track_id} from Spotify: {e}")
             return None
 
-    def get_bulk_track_metadata(
-        self, track_ids: list[str]
-    ) -> dict[str, TrackMetadata]:
+    def get_bulk_track_metadata(self, track_ids: list[str]) -> dict[str, TrackMetadata]:
         """Fetch metadata for multiple tracks in bulk (max 50 per call).
 
         Uses sp.tracks() and sp.artists() for batch fetching,
@@ -99,8 +98,10 @@ class SpotifyService:
 
         try:
             # Spotify allows max 50 tracks per call
-            tracks_response = self.sp.tracks(  # pyright: ignore[reportUnknownMemberType]
-                track_ids[:50]
+            tracks_response = (
+                self.sp.tracks(  # pyright: ignore[reportUnknownMemberType]
+                    track_ids[:50]
+                )
             )
             if not tracks_response:
                 return result
@@ -117,8 +118,10 @@ class SpotifyService:
             # Bulk fetch artist info (max 50)
             artist_genres: dict[str, list[str]] = {}
             if artist_ids:
-                artists_response = self.sp.artists(  # pyright: ignore[reportUnknownMemberType]
-                    artist_ids[:50]
+                artists_response = (
+                    self.sp.artists(  # pyright: ignore[reportUnknownMemberType]
+                        artist_ids[:50]
+                    )
                 )
                 if artists_response:
                     for artist_info in artists_response.get("artists", []):
@@ -164,7 +167,7 @@ class SpotifyService:
                     isrc=isrc,
                     album_art_url=album_art_url,
                 )
-        except Exception as e:
+        except (spotipy.SpotifyException, requests.exceptions.RequestException) as e:
             print(f"Error bulk-fetching tracks from Spotify: {e}")
 
         return result
@@ -174,6 +177,6 @@ class SpotifyService:
         try:
             results = self.sp.search(q=query, type="track", limit=limit)
             return results.get("tracks", {}) if results else {"items": []}
-        except Exception as e:
+        except (spotipy.SpotifyException, requests.exceptions.RequestException) as e:
             print(f"Error searching tracks: {e}")
             return {"items": []}

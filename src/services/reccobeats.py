@@ -37,7 +37,7 @@ class ReccoBeatsService:
             data = response.json()
             items = data.get("content", [])
             return AudioFeatures.model_validate(items[0]) if items else None
-        except Exception as e:
+        except (httpx.RequestError, httpx.HTTPStatusError) as e:
             print(f"ReccoBeats: error fetching audio features for {spotify_id}: {e}")
             return None
 
@@ -63,7 +63,7 @@ class ReccoBeatsService:
                     sid = href.split("open.spotify.com/track/")[-1].split("?")[0]
                     result[sid] = AudioFeatures.model_validate(item)
             return result
-        except Exception as e:
+        except (httpx.RequestError, httpx.HTTPStatusError) as e:
             print(f"ReccoBeats: error fetching bulk audio features: {e}")
             return {}
 
@@ -94,7 +94,7 @@ class ReccoBeatsService:
             response.raise_for_status()
             data = response.json()
             return data.get("content", [])
-        except Exception as e:
+        except (httpx.RequestError, httpx.HTTPStatusError) as e:
             print(f"ReccoBeats: error fetching recommendations: {e}")
             return []
 
