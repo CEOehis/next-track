@@ -295,17 +295,17 @@ class RecommendationEngine:
         any_features = False
 
         for tid in history_ids:
-            meta = self.cache.get_spotify_metadata(tid)
+            meta = await self.cache.get_spotify_metadata(tid)
             if not meta:
-                meta = self.spotify.get_track_metadata(tid)
+                meta = await self.spotify.get_track_metadata(tid)
                 if meta:
-                    self.cache.set_spotify_metadata(tid, meta)
+                    await self.cache.set_spotify_metadata(tid, meta)
 
-            features = self.cache.get_audio_features(tid)
+            features = await self.cache.get_audio_features(tid)
             if not features:
                 features = await self.reccobeats.get_audio_features(tid)
                 if features:
-                    self.cache.set_audio_features(tid, features)
+                    await self.cache.set_audio_features(tid, features)
 
             if features:
                 any_features = True
@@ -335,13 +335,13 @@ class RecommendationEngine:
                 f"{sorted(seeds)}:{sorted(feature_targets.items())}".encode()
             ).hexdigest()
 
-            rec_tracks = self.cache.get_recommendations(rec_cache_key)
+            rec_tracks = await self.cache.get_recommendations(rec_cache_key)
             if not rec_tracks:
                 rec_tracks = await self.reccobeats.get_recommendations(
                     seeds=seeds, size=20, **feature_targets
                 )
                 if rec_tracks:
-                    self.cache.set_recommendations(rec_cache_key, rec_tracks)
+                    await self.cache.set_recommendations(rec_cache_key, rec_tracks)
 
             if rec_tracks:
                 recommendation_type = "audio_features"
@@ -357,7 +357,7 @@ class RecommendationEngine:
                 bulk_features = {}
                 uncached_ids = []
                 for sid in candidate_spotify_ids:
-                    cached = self.cache.get_audio_features(sid)
+                    cached = await self.cache.get_audio_features(sid)
                     if cached:
                         bulk_features[sid] = cached
                     else:
@@ -366,23 +366,25 @@ class RecommendationEngine:
                 if uncached_ids:
                     fresh = await self.reccobeats.get_bulk_audio_features(uncached_ids)
                     for sid, features in fresh.items():
-                        self.cache.set_audio_features(sid, features)
+                        await self.cache.set_audio_features(sid, features)
                         bulk_features[sid] = features
 
                 # 4b. Bulk fetch Spotify metadata — cache-first
                 bulk_metadata: dict[str, Any] = {}
                 uncached_meta_ids: list[str] = []
                 for sid in candidate_spotify_ids:
-                    cached_meta = self.cache.get_spotify_metadata(sid)
+                    cached_meta = await self.cache.get_spotify_metadata(sid)
                     if cached_meta:
                         bulk_metadata[sid] = cached_meta
                     else:
                         uncached_meta_ids.append(sid)
 
                 if uncached_meta_ids:
-                    fresh_meta = self.spotify.get_bulk_track_metadata(uncached_meta_ids)
+                    fresh_meta = await self.spotify.get_bulk_track_metadata(
+                        uncached_meta_ids
+                    )
                     for sid, meta in fresh_meta.items():
-                        self.cache.set_spotify_metadata(sid, meta)
+                        await self.cache.set_spotify_metadata(sid, meta)
                         bulk_metadata[sid] = meta
 
                 for track in rec_tracks:
@@ -434,9 +436,9 @@ class RecommendationEngine:
         track_id = cand_meta.track_id
 
         # Retrieve Spotify metadata (already cached during candidate scoring)
-        final_meta = self.cache.get_spotify_metadata(track_id)
+        final_meta = await self.cache.get_spotify_metadata(track_id)
         if not final_meta:
-            final_meta = self.spotify.get_track_metadata(track_id)
+            final_meta = await self.spotify.get_track_metadata(track_id)
 
         return {
             "track_id": track_id,

@@ -1,3 +1,4 @@
+import asyncio
 import os
 from typing import Any
 
@@ -32,12 +33,13 @@ class SpotifyService:
             auth_manager=auth_manager, requests_timeout=10, retries=3
         )
 
-    def get_track_metadata(self, track_id: str) -> TrackMetadata | None:
+    async def get_track_metadata(self, track_id: str) -> TrackMetadata | None:
         """Fetch track metadata including ISRC for cross-platform mapping."""
         try:
             track_info: SpotifyTrack | None
-            track_info = self.sp.track(  # pyright: ignore[reportUnknownMemberType]
-                track_id
+            track_info = await asyncio.to_thread(
+                self.sp.track,  # pyright: ignore[reportUnknownMemberType]
+                track_id,
             )
 
             if not track_info:
@@ -52,8 +54,9 @@ class SpotifyService:
             artist_id = track_info["artists"][0]["id"]
 
             artist_info: SpotifyArtist | None
-            artist_info = self.sp.artist(  # pyright: ignore[reportUnknownMemberType]
-                artist_id
+            artist_info = await asyncio.to_thread(
+                self.sp.artist,  # pyright: ignore[reportUnknownMemberType]
+                artist_id,
             )
             genres = artist_info.get("genres", []) if artist_info else []
 
@@ -86,7 +89,9 @@ class SpotifyService:
             print(f"Error fetching track {track_id} from Spotify: {e}")
             return None
 
-    def get_bulk_track_metadata(self, track_ids: list[str]) -> dict[str, TrackMetadata]:
+    async def get_bulk_track_metadata(
+        self, track_ids: list[str]
+    ) -> dict[str, TrackMetadata]:
         """Fetch metadata for multiple tracks in bulk (max 50 per call).
 
         Uses sp.tracks() and sp.artists() for batch fetching,
@@ -98,10 +103,9 @@ class SpotifyService:
 
         try:
             # Spotify allows max 50 tracks per call
-            tracks_response = (
-                self.sp.tracks(  # pyright: ignore[reportUnknownMemberType]
-                    track_ids[:50]
-                )
+            tracks_response = await asyncio.to_thread(
+                self.sp.tracks,  # pyright: ignore[reportUnknownMemberType]
+                track_ids[:50],
             )
             if not tracks_response:
                 return result
@@ -118,10 +122,9 @@ class SpotifyService:
             # Bulk fetch artist info (max 50)
             artist_genres: dict[str, list[str]] = {}
             if artist_ids:
-                artists_response = (
-                    self.sp.artists(  # pyright: ignore[reportUnknownMemberType]
-                        artist_ids[:50]
-                    )
+                artists_response = await asyncio.to_thread(
+                    self.sp.artists,  # pyright: ignore[reportUnknownMemberType]
+                    artist_ids[:50],
                 )
                 if artists_response:
                     for artist_info in artists_response.get("artists", []):
@@ -172,10 +175,12 @@ class SpotifyService:
 
         return result
 
-    def search_tracks(self, query: str, limit: int = 10) -> dict[str, Any]:
+    async def search_tracks(self, query: str, limit: int = 10) -> dict[str, Any]:
         """Search Spotify for tracks matching the query."""
         try:
-            results = self.sp.search(q=query, type="track", limit=limit)
+            results = await asyncio.to_thread(
+                self.sp.search, q=query, type="track", limit=limit
+            )
             return results.get("tracks", {}) if results else {"items": []}
         except (spotipy.SpotifyException, requests.exceptions.RequestException) as e:
             print(f"Error searching tracks: {e}")

@@ -14,9 +14,12 @@ def mock_services():
     reccobeats = MagicMock()
     cache = MagicMock()
     # Cache should miss (return None) so tests exercise the API mocks
-    cache.get_spotify_metadata.return_value = None
-    cache.get_audio_features.return_value = None
-    cache.get_recommendations.return_value = None
+    cache.get_spotify_metadata = AsyncMock(return_value=None)
+    cache.get_audio_features = AsyncMock(return_value=None)
+    cache.get_recommendations = AsyncMock(return_value=None)
+    cache.set_spotify_metadata = AsyncMock()
+    cache.set_audio_features = AsyncMock()
+    cache.set_recommendations = AsyncMock()
     return spotify, reccobeats, cache
 
 
@@ -75,7 +78,7 @@ async def test_recommend_with_audio_features(
     engine = RecommendationEngine(spotify, reccobeats, cache)
 
     # History metadata
-    spotify.get_track_metadata.return_value = sample_metadata
+    spotify.get_track_metadata = AsyncMock(return_value=sample_metadata)
 
     # Candidate metadata returned by bulk fetch
     candidate_meta = sample_metadata.model_copy(
@@ -87,7 +90,9 @@ async def test_recommend_with_audio_features(
             "genres": ["rock"],
         }
     )
-    spotify.get_bulk_track_metadata.return_value = {"rec_track_1": candidate_meta}
+    spotify.get_bulk_track_metadata = AsyncMock(
+        return_value={"rec_track_1": candidate_meta}
+    )
 
     # ReccoBeats returns audio features and recommendations
     reccobeats.get_audio_features = AsyncMock(return_value=sample_features)
@@ -127,7 +132,7 @@ async def test_recommend_no_candidates(mock_services, sample_metadata):
     engine = RecommendationEngine(spotify, reccobeats, cache)
 
     # ReccoBeats returns no features → no candidates
-    spotify.get_track_metadata.return_value = sample_metadata
+    spotify.get_track_metadata = AsyncMock(return_value=sample_metadata)
     reccobeats.get_audio_features = AsyncMock(return_value=None)
 
     result = await engine.recommend(["track1"], Preferences())
@@ -205,11 +210,13 @@ async def test_recommend_multi_track_history(
     )
 
     # History metadata (called per track)
-    spotify.get_track_metadata.side_effect = lambda tid: (
-        meta_a if tid == "t1" else meta_b if tid == "t2" else None
+    spotify.get_track_metadata = AsyncMock(
+        side_effect=lambda tid: (
+            meta_a if tid == "t1" else meta_b if tid == "t2" else None
+        )
     )
     # Candidate metadata (bulk)
-    spotify.get_bulk_track_metadata.return_value = {"rec_track_2": meta_rec}
+    spotify.get_bulk_track_metadata = AsyncMock(return_value={"rec_track_2": meta_rec})
 
     reccobeats.get_audio_features = AsyncMock(return_value=sample_features)
     reccobeats.get_recommendations = AsyncMock(
@@ -233,7 +240,7 @@ async def test_recommend_multi_track_history(
     assert result["reasoning"]["session_tracks_used"] == 2
     # History metadata fetched per track, candidate metadata fetched in bulk
     assert spotify.get_track_metadata.call_count >= 2
-    spotify.get_bulk_track_metadata.assert_called_once()
+    spotify.get_bulk_track_metadata.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -258,9 +265,11 @@ async def test_candidate_metadata_enrichment(
     )
 
     # History metadata
-    spotify.get_track_metadata.return_value = sample_metadata
+    spotify.get_track_metadata = AsyncMock(return_value=sample_metadata)
     # Candidate metadata (bulk)
-    spotify.get_bulk_track_metadata.return_value = {"enriched_track": candidate_meta}
+    spotify.get_bulk_track_metadata = AsyncMock(
+        return_value={"enriched_track": candidate_meta}
+    )
 
     reccobeats.get_audio_features = AsyncMock(return_value=sample_features)
     reccobeats.get_recommendations = AsyncMock(
@@ -313,13 +322,13 @@ def test_genre_strictness_effect(mock_services, sample_features):
     )
 
     score_strict = engine._calculate_session_score(
-        session,
+        session,  # type: ignore
         cand_meta,
         sample_features,  # type: ignore
         Preferences(genre_strictness=1.0),
     )
     score_relaxed = engine._calculate_session_score(
-        session,
+        session,  # type: ignore
         cand_meta,
         sample_features,  # type: ignore
         Preferences(genre_strictness=0.0),

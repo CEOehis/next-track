@@ -45,7 +45,7 @@ async def search_tracks(q: str, limit: int = 10):
     Used by the frontend to build the listening history.
     """
     try:
-        results = spotify_service.search_tracks(query=q, limit=limit)
+        results = await spotify_service.search_tracks(query=q, limit=limit)
         return {"tracks": results.get("items", [])}
     except Exception as e:
         print(f"Search API Error: {e}")
