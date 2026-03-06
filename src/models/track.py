@@ -18,17 +18,29 @@ class AudioFeatures(BaseModel):
 
 
 class TrackMetadata(BaseModel):
-    track_id: str
-    title: str
-    artist: str
-    artist_id: str
-    album: str
-    year: int | None = None
-    genres: list[str] = Field(default_factory=list)
-    duration_ms: int | None = None
-    popularity: int | None = None
-    isrc: str | None = None
-    album_art_url: str | int | None = None
+    track_id: str = Field(description="Spotify ID for the track.")
+    title: str = Field(description="Track name.")
+    artist: str = Field(description="Primary artist name.")
+    artist_id: str = Field(description="Spotify ID of the primary artist.")
+    album: str = Field(description="Album name.")
+    year: int | None = Field(default=None, description="Release year.")
+    genres: list[str] = Field(
+        default_factory=list,
+        description="List of genres associated with the artist (Spotify does not provide track-level genres).",
+    )
+    duration_ms: int | None = Field(
+        default=None, description="Track duration in milliseconds."
+    )
+    popularity: int | None = Field(
+        default=None, description="Spotify popularity metric (0-100)."
+    )
+    isrc: str | None = Field(
+        default=None,
+        description="International Standard Recording Code, useful for cross-matching on other platforms.",
+    )
+    album_art_url: str | int | None = Field(
+        default=None, description="URL to the album cover image."
+    )
 
 
 class Track(BaseModel):

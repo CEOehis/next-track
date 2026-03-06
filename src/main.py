@@ -11,10 +11,22 @@ from src.services.spotify import SpotifyService
 
 _ = load_dotenv()
 
+tags_metadata = [
+    {
+        "name": "Search",
+        "description": "Endpoints for searching tracks across streaming platforms.",
+    },
+    {
+        "name": "Recommendations",
+        "description": "Core engine endpoints for generating privacy-first music recommendations.",
+    },
+]
+
 app = FastAPI(
     title="NextTrack API",
     description="Privacy-first music recommendation API (stateless)",
     version="1.0.0",
+    openapi_tags=tags_metadata,
 )
 
 # Mount static files
@@ -38,11 +50,16 @@ def health_check():
     return {"status": "healthy"}
 
 
-@app.get("/search")
+@app.get(
+    "/search",
+    tags=["Search"],
+    summary="Search Spotify for tracks",
+    response_description="A list of matching tracks from Spotify",
+)
 async def search_tracks(q: str, limit: int = 10):
     """
     Search Spotify for tracks.
-    Used by the frontend to build the listening history.
+    Used by the frontend to build the user's initial listening history context.
     """
     try:
         results = await spotify_service.search_tracks(query=q, limit=limit)
@@ -55,7 +72,13 @@ async def search_tracks(q: str, limit: int = 10):
         )
 
 
-@app.post("/recommend", response_model=RecommendResponse)
+@app.post(
+    "/recommend",
+    response_model=RecommendResponse,
+    tags=["Recommendations"],
+    summary="Generate a music recommendation",
+    response_description="A single recommended track with reasoning and confidence score",
+)
 async def get_recommendation(request: RecommendRequest):
     """
     Generate a music recommendation based on listening history and preferences.
