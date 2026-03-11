@@ -9,7 +9,7 @@ This project provides a stateless, privacy-first recommendation system that enab
 - Privacy-First Architecture: Completely stateless API with no user tracking, profiling, or data persistence.
 - High-Quality Recommendations: Contextually appropriate music suggestions using content-based and metadata analysis.
 - Flexible Control: Control recommendations through preference parameters like diversity, energy shift, valence shift, and more.
-- External Integration: Leverages Soundcharts and Spotify APIs for rich tracking and audio features, with fallbacks to MusicBrainz and Wikidata.
+- External Integration: Leverages Spotify for metadata mapping and ReccoBeats for rich audio features and fallback algorithmic candidate generation.
 
 ## Setup
 
@@ -28,6 +28,17 @@ uv run python -m src.main
 ```
 
 ## API Documentation
+
+### GET /search
+
+Search Spotify for tracks. Output is used by the frontend to build the user's initial listening context.
+
+**Query Parameters**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| q | string | Yes | The search query string |
+| limit | int | No | The number of results to return (default: 10) |
 
 ### POST /recommend
 
@@ -75,25 +86,29 @@ Returns a single recommended track based on listening history and preferences.
 
 ```json
 {
-  "track_id": "spotify:track:1301WleyT98MSxVHPZCA6M",
+  "track_id": "1301WleyT98MSxVHPZCA6M",
   "metadata": {
+    "track_id": "1301WleyT98MSxVHPZCA6M",
     "title": "Mr. Brightside",
     "artist": "The Killers",
+    "artist_id": "0C0XlULifJtAqi6JCcsxC4",
     "album": "Hot Fuss",
     "year": 2004,
     "genres": ["alternative rock", "indie rock"],
-    "duration_ms": 222973
+    "duration_ms": 222973,
+    "popularity": 86,
+    "isrc": "USL4D0401826",
+    "album_art_url": "https://i.scdn.co/image/ab67616d0000b273b0a701fa1c28c8d8b4db8b84"
   },
-  "confidence": 0.87,
+  "confidence": 0.81,
   "reasoning": {
-    "primary_match": "High energy and tempo match with listening history",
-    "secondary_factors": [
-      "Similar genre (alternative rock)",
-      "Comparable release era (2004)",
-      "Artist popularity aligns with preferences"
-    ],
-    "diversity_score": 0.62,
-    "feature_similarity": 0.91
+    "recommendation_type": "audio_features",
+    "session_tracks_used": 3,
+    "audio_feature_score": 0.38,
+    "genre_score": 0.28,
+    "artist_score": 0.1,
+    "year_score": 0.05,
+    "message": "Strong audio feature match via ReccoBeats hybrid analysis."
   }
 }
 ```
@@ -101,8 +116,8 @@ Returns a single recommended track based on listening history and preferences.
 ## Tech Stack
 
 - **Framework:** Python 3.11+ with FastAPI
-- **API Client Libraries:** Spotipy (Spotify), MusicBrainzNGS (MusicBrainz), LyricsGenius (Genius)
-- **Caching:** Redis for in-memory caching
+- **API Client Libraries:** Spotipy (Spotify), httpx (ReccoBeats)
+- **Caching:** `redis.asyncio` for asynchronous in-memory caching
 - **Data Processing:** NumPy, Pandas for feature analysis
 - **Similarity Calculations:** scikit-learn for cosine similarity and distance metrics
 - **Testing:** pytest for unit tests, pytest-asyncio for async tests

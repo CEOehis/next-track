@@ -264,7 +264,7 @@ class RecommendationEngine:
                 0.0, min(1.0, seed_features.valence + valence_shift)
             )
 
-        # Tempo match — pass seed tempo if user wants strong tempo matching
+        # Tempo match — pass seed tempo (Note: ReccoBeats hybrid engine only supports 'size', 'seeds', and 'featureWeight' broadly, but we include this for compatibility)
         tempo_match = preferences.tempo_match
         if tempo_match > 0.7 and seed_features.tempo:
             targets["tempo"] = seed_features.tempo
@@ -435,7 +435,7 @@ class RecommendationEngine:
         cand_meta: CandidateMetadata = best_candidate["metadata"]
         track_id = cand_meta.track_id
 
-        # Retrieve Spotify metadata (already cached during candidate scoring)
+        # Retrieve final Spotify metadata (often already cached from bulk candidate fetch, except for bare ReccoBeats fallbacks)
         final_meta = await self.cache.get_spotify_metadata(track_id)
         if not final_meta:
             final_meta = await self.spotify.get_track_metadata(track_id)
