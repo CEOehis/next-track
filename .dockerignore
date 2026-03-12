@@ -1,0 +1,25 @@
+# Git
+.git
+.gitignore
+
+# Python/Environment
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.venv
+venv
+env
+.env
+
+# Application Specific Cache / DB
+dump.rdb
+
+# Fly deployment
+fly.toml
+
+# IDE/Editor
+.vscode
+.idea
+*.swp

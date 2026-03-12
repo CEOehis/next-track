@@ -15,14 +15,18 @@ class CacheService:
     """Cache service using Redis for track metadata and audio features."""
 
     def __init__(self):
+        redis_url = os.getenv("REDIS_URL")
         host = os.getenv("REDIS_HOST", "localhost")
         port = int(os.getenv("REDIS_PORT", 6379))
         db = int(os.getenv("REDIS_DB", 0))
 
         try:
-            self.redis = aioredis.Redis(
-                host=host, port=port, db=db, decode_responses=True
-            )
+            if redis_url:
+                self.redis = aioredis.from_url(redis_url, decode_responses=True)
+            else:
+                self.redis = aioredis.Redis(
+                    host=host, port=port, db=db, decode_responses=True
+                )
             # Cannot ping() in __init__ because it's async now.
             # Connection is established lazily or we assume it works.
         except Exception as e:
