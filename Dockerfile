@@ -1,6 +1,9 @@
 # Use a slim Python 3.12 image as the base
 FROM python:3.12-slim
 
+# Stop Python from buffering stdout/stderr (prevents missing Fly.io logs!)
+ENV PYTHONUNBUFFERED=1
+
 # Install uv for fast dependency management
 RUN pip install uv
 

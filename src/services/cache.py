@@ -15,6 +15,11 @@ class CacheService:
     """Cache service using Redis for track metadata and audio features."""
 
     def __init__(self):
+        # Set DISABLE_CACHE=true to bypass Redis entirely (useful for debugging)
+        if os.getenv("DISABLE_CACHE", "").lower() == "true":
+            self.redis = None
+            return
+
         redis_url = os.getenv("REDIS_URL")
         host = os.getenv("REDIS_HOST", "localhost")
         port = int(os.getenv("REDIS_PORT", 6379))

@@ -7,6 +7,7 @@ import spotipy
 from dotenv import load_dotenv
 from spotipy.oauth2 import SpotifyClientCredentials
 
+from src.core.logger import logger
 from src.models.track import SpotifyArtist, SpotifyTrack, TrackMetadata
 
 load_dotenv()
@@ -86,7 +87,7 @@ class SpotifyService:
                 album_art_url=album_art_url,
             )
         except (spotipy.SpotifyException, requests.exceptions.RequestException) as e:
-            print(f"Error fetching track {track_id} from Spotify: {e}")
+            logger.error(f"Error fetching track {track_id} from Spotify: {e}")
             return None
 
     async def get_bulk_track_metadata(
@@ -102,10 +103,16 @@ class SpotifyService:
             return result
 
         try:
-            # Spotify allows max 50 tracks per call
+            # Filter out malformed IDs (Spotify IDs are strictly 22 base62 chars)
+            valid_ids = [
+                tid for tid in track_ids if tid and len(tid) == 22 and tid.isalnum()
+            ]
+            if not valid_ids:
+                return result
+
             tracks_response = await asyncio.to_thread(
                 self.sp.tracks,  # pyright: ignore[reportUnknownMemberType]
-                track_ids[:50],
+                valid_ids[:40],
             )
             if not tracks_response:
                 return result
@@ -122,16 +129,22 @@ class SpotifyService:
             # Bulk fetch artist info (max 50)
             artist_genres: dict[str, list[str]] = {}
             if artist_ids:
-                artists_response = await asyncio.to_thread(
-                    self.sp.artists,  # pyright: ignore[reportUnknownMemberType]
-                    artist_ids[:50],
-                )
-                if artists_response:
-                    for artist_info in artists_response.get("artists", []):
-                        if artist_info:
-                            artist_genres[artist_info["id"]] = artist_info.get(
-                                "genres", []
-                            )
+                valid_aids = [
+                    aid
+                    for aid in artist_ids
+                    if aid and len(aid) == 22 and aid.isalnum()
+                ]
+                if valid_aids:
+                    artists_response = await asyncio.to_thread(
+                        self.sp.artists,  # pyright: ignore[reportUnknownMemberType]
+                        valid_aids[:40],
+                    )
+                    if artists_response:
+                        for artist_info in artists_response.get("artists", []):
+                            if artist_info:
+                                artist_genres[artist_info["id"]] = artist_info.get(
+                                    "genres", []
+                                )
 
             # Build TrackMetadata for each track
             for track_info in tracks_list:
@@ -171,7 +184,7 @@ class SpotifyService:
                     album_art_url=album_art_url,
                 )
         except (spotipy.SpotifyException, requests.exceptions.RequestException) as e:
-            print(f"Error bulk-fetching tracks from Spotify: {e}")
+            logger.error(f"Error bulk-fetching tracks from Spotify: {e}", exc_info=True)
 
         return result
 
@@ -183,5 +196,5 @@ class SpotifyService:
             )
             return results.get("tracks", {}) if results else {"items": []}
         except (spotipy.SpotifyException, requests.exceptions.RequestException) as e:
-            print(f"Error searching tracks: {e}")
+            logger.error(f"Error searching tracks: {e}")
             return {"items": []}

@@ -4,6 +4,7 @@ from typing import Any
 import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 
+from src.core.logger import logger
 from src.models.preferences import Preferences
 from src.models.track import (AudioFeatures, CandidateMetadata, SessionProfile,
                               Track)
@@ -338,7 +339,7 @@ class RecommendationEngine:
             rec_tracks = await self.cache.get_recommendations(rec_cache_key)
             if not rec_tracks:
                 rec_tracks = await self.reccobeats.get_recommendations(
-                    seeds=seeds, size=20, **feature_targets
+                    seeds=seeds, size=40, **feature_targets
                 )
                 if rec_tracks:
                     await self.cache.set_recommendations(rec_cache_key, rec_tracks)
@@ -416,6 +417,9 @@ class RecommendationEngine:
         # 5. Score all candidates against the session profile
         best_candidate = None
         max_score = -1.0
+
+        logger.info(f"Targeting session genres: {session.get('genres')}")
+        logger.info(f"Evaluating {len(candidates)} candidates from ReccoBeats")
 
         for cand in candidates:
             cand_meta = cand.get("metadata", {})
