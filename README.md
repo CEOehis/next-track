@@ -104,11 +104,8 @@ Returns a single recommended track based on listening history and preferences.
   "reasoning": {
     "recommendation_type": "audio_features",
     "session_tracks_used": 3,
-    "audio_feature_score": 0.38,
-    "genre_score": 0.28,
-    "artist_score": 0.1,
-    "year_score": 0.05,
-    "message": "Strong audio feature match via ReccoBeats hybrid analysis."
+    "primary_match": "High similarity to session audio profile",
+    "feature_similarity": 0.81
   }
 }
 ```
@@ -118,6 +115,6 @@ Returns a single recommended track based on listening history and preferences.
 - **Framework:** Python 3.11+ with FastAPI
 - **API Client Libraries:** Spotipy (Spotify), httpx (ReccoBeats)
 - **Caching:** `redis.asyncio` for asynchronous in-memory caching
-- **Data Processing:** NumPy, Pandas for feature analysis
-- **Similarity Calculations:** scikit-learn for cosine similarity and distance metrics
+- **Data Processing:** NumPy for feature vector operations
+- **Similarity Calculations:** scikit-learn for cosine similarity
 - **Testing:** pytest for unit tests, pytest-asyncio for async tests
