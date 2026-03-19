@@ -11,20 +11,48 @@ This project provides a stateless, privacy-first recommendation system that enab
 - Flexible Control: Control recommendations through preference parameters like diversity, energy shift, valence shift, and more.
 - External Integration: Leverages Spotify for metadata mapping and ReccoBeats for rich audio features and fallback algorithmic candidate generation.
 
-## Setup
+## Prerequisites
 
-First, ensure you have Python 3.11+ installed. The project uses `uv` for dependency management.
+Before running the application, ensure you have the following installed tools ready:
 
-```bash
-uv sync
-```
+1. **Python 3.11+**
+2. **[uv](https://docs.astral.sh/uv/)**: A lightning-fast package manager.
+   - *Install via curl:* `curl -LsSf https://astral.sh/uv/install.sh | sh`
+3. **[Redis](https://redis.io/)**: An in-memory cache used heavily by the engine. You can run Redis locally or use a managed cloud offering (like Upstash/Fly.io).
+
+## Setup & Configuration
+
+1. **Install Dependencies:**
+   Automatically create the virtual environment and sync locked dependencies using `uv`:
+   ```bash
+   uv sync
+   ```
+
+2. **Configure Environment Variables:**
+   Create a `.env` file in the root directory with the necessary secrets:
+   ```env
+   # Spotify Web API Credentials (Required to fetch track metadata)
+   SPOTIFY_CLIENT_ID="your_spotify_id"
+   SPOTIFY_CLIENT_SECRET="your_spotify_secret"
+
+   # Redis Configuration (Optional - defaults to localhost:6379)
+   REDIS_URL="redis://username:password@your_redis_host:6379"  # Takes precedence
+   # OR
+   REDIS_HOST="localhost"
+   REDIS_PORT=6379
+   REDIS_DB=0
+
+   # Debugging Flags
+   DISABLE_CACHE="false" # Set to "true" to disable Redis entirely
+   ```
+3. (Optional): Start the redis server
 
 ## Running the Application
 
-To start the FastAPI development server:
+Start the local FastAPI development server on port 8000:
 
 ```bash
-uv run python -m src.main
+uv run uvicorn src.main:app --reload
 ```
 
 ## API Documentation
